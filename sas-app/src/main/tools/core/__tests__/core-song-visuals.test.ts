@@ -29,6 +29,7 @@ function rig(now: SongVisualsView = viewOf(withFilm)) {
     takeFilm: jest.fn(async (_source: unknown, _sceneId?: unknown) => yes(viewOf(withFilm))),
     layAlong: jest.fn(async () => yes(now)),
     still: jest.fn(async (_sceneId: unknown) => ({ ok: true as const, data: null })),
+    frame: jest.fn(async (_film: unknown, _atMs: unknown) => ({ ok: true as const, data: null })),
     change: jest.fn(async (change: unknown) => yes(viewOf(withFilm, { baseAddress: (change as SongVisualsChange).baseAddress }))),
     forget: jest.fn(async () => yes(viewOf(EMPTY_STORYBOARD))),
     stop: jest.fn(async () => ({ ok: true as const, data: false })),

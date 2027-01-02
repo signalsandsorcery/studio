@@ -16,6 +16,7 @@ export interface SongVisualsApi {
   takeFilm: (source: string, sceneId?: string) => Promise<SongVisualsReply>;
   layAlong: () => Promise<SongVisualsReply>;
   still: (sceneId: string) => Promise<SongVisualsReply<string | null>>;
+  frame: (film: string, atMs: number) => Promise<SongVisualsReply<string | null>>;
   change: (change: SongVisualsChange) => Promise<SongVisualsReply>;
   forget: () => Promise<SongVisualsReply>;
   stop: () => Promise<SongVisualsReply<boolean>>;
@@ -83,6 +84,53 @@ function Still({ api, sceneId, of }: { api: SongVisualsApi; sceneId: string; of:
     : <div className="w-24 h-[54px] rounded border border-sas-border bg-sas-panel-alt flex-shrink-0" aria-hidden="true" />;
 }
 
+/** What a row looks at in the film: the frame a clip begins or ends with, or the frame its still is of, to choose its middle. */
+type Looking = { what: 'from' | 'to' | 'middle'; ms: number };
+const LOOK_WORDS = { from: 'begins with', to: 'ends with', middle: 'click the middle of the picture' } as const;
+
+/**
+ * One whole frame of the film, asked for a moment after the time stands still. With `onMiddle` a click says where
+ * the middle of the scene's picture is, and a ring shows where it is now.
+ */
+function Look({ api, sceneId, film, looking, middle, onMiddle }: {
+  api: SongVisualsApi; sceneId: string; film: string; looking: Looking; middle: readonly [number, number]; onMiddle?: (x: number, y: number) => void;
+}): React.ReactElement {
+  const [shown, setShown] = useState<{ address: string; ms: number } | null>(null);
+  const { ms, what } = looking;
+  useEffect(() => {
+    let mine = true;
+    const soon = setTimeout(() => {
+      void api.frame(film, ms).then((reply) => mine && reply.ok && reply.data && setShown({ address: reply.data, ms }), () => undefined);
+    }, 150);
+    return () => { mine = false; clearTimeout(soon); };
+  }, [api, film, ms]);
+  const click = (e: React.MouseEvent<HTMLImageElement>): void => {
+    const box = e.currentTarget.getBoundingClientRect();
+    if (!onMiddle || box.width <= 0 || box.height <= 0) return;
+    const part = (at: number, length: number): number => Math.round(Math.min(1, Math.max(0, at / length)) * 100) / 100;
+    onMiddle(part(e.clientX - box.left, box.width), part(e.clientY - box.top, box.height));
+  };
+  return (
+    <figure className="flex-shrink-0 m-0" data-testid={`video-look-${sceneId}`} data-look={what}>
+      <div className="relative inline-block h-[108px] min-w-[96px] rounded border border-sas-accent bg-sas-panel-alt overflow-hidden align-top">
+        {shown && (
+          <img
+            src={shown.address} alt="" data-at={shown.ms} data-testid={`video-look-frame-${sceneId}`}
+            className={`h-[108px] w-auto block ${onMiddle ? 'cursor-crosshair' : ''}`} onMouseDown={(e): void => e.preventDefault()} onClick={click}
+          />
+        )}
+        {shown && what === 'middle' && (
+          <span
+            className="absolute w-4 h-4 -ml-2 -mt-2 rounded-full border-2 border-sas-accent shadow pointer-events-none" aria-hidden="true"
+            data-testid={`video-middle-mark-${sceneId}`} style={{ left: `${middle[0] * 100}%`, top: `${middle[1] * 100}%` }}
+          />
+        )}
+      </div>
+      <figcaption className="text-[10px] text-sas-muted font-mono tabular-nums">{what === 'middle' ? LOOK_WORDS.middle : `${LOOK_WORDS[what]} ${clock(ms)}`}</figcaption>
+    </figure>
+  );
+}
+
 function Row({ api, row, filmMs, own, busy, onClip, onOwn, onDropped }: {
   api: SongVisualsApi; row: SongVisualsRow; filmMs: number; own: boolean; busy: boolean;
   onClip: (sceneId: string, clip: SongVisualsClipChange) => void; onOwn: (sceneId: string) => void; onDropped: (sceneId: string, file: File) => void;
@@ -92,13 +140,22 @@ function Row({ api, row, filmMs, own, busy, onClip, onOwn, onDropped }: {
   const [from, setFrom] = useState(clip ? clock(clip.inMs) : '');
   const [to, setTo] = useState(clip ? clock(clip.outMs) : '');
   const [said, setSaid] = useState<string | null>(null);
+  const [looking, setLooking] = useState<Looking | null>(null);
   const inMs = clip?.inMs;
   const outMs = clip?.outMs;
   useEffect(() => {
     setFrom(inMs === undefined ? '' : clock(inMs));
     setTo(outMs === undefined ? '' : clock(outMs));
     setSaid(null);
+    setLooking(null);
   }, [inMs, outMs]);
+  /** While a time is written, the frame at that time is shown; a time that cannot be read leaves the last frame. */
+  const look = (what: 'from' | 'to', text: string): void => {
+    if (!clip) return;
+    const kept = what === 'from' ? clip.inMs : clip.outMs;
+    const ms = text === clock(kept) ? kept : fromClock(text);
+    if (ms !== null && ms <= filmMs) setLooking({ what, ms });
+  };
 
   const keep = (): void => {
     if (!clip) return;
@@ -115,10 +172,17 @@ function Row({ api, row, filmMs, own, busy, onClip, onOwn, onDropped }: {
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Enter') e.currentTarget.blur();
   };
+  useEffect(() => {
+    if (looking?.what !== 'middle') return undefined;
+    const leave = (e: KeyboardEvent): void => { if (e.key === 'Escape') setLooking(null); };
+    window.addEventListener('keydown', leave);
+    return () => window.removeEventListener('keydown', leave);
+  }, [looking?.what]);
   /** The two times are one change: going from one to the other keeps nothing yet. */
   const onLeave = (e: React.FocusEvent<HTMLInputElement>): void => {
     const next = e.relatedTarget;
     if (next instanceof HTMLElement && next.dataset.clipTime === row.sceneId) return;
+    setLooking(null);
     keep();
   };
 
@@ -127,7 +191,25 @@ function Row({ api, row, filmMs, own, busy, onClip, onOwn, onDropped }: {
       className={`flex items-center gap-3 px-3 py-2 border-b border-sas-border/60 ${drop.over ? 'outline outline-1 outline-sas-accent' : ''}`}
       data-testid={`video-row-${row.sceneId}`} data-drop-over={drop.over ? 'true' : undefined} {...drop.handlers}
     >
-      <Still api={api} sceneId={row.sceneId} of={clip?.poster?.sha256} />
+      {clip && looking ? (
+        <Look
+          api={api} sceneId={row.sceneId} film={clip.film} looking={looking} middle={clip.focalPoint}
+          onMiddle={looking.what !== 'middle' ? undefined : (x, y): void => {
+            setLooking(null);
+            if (x !== clip.focalPoint[0] || y !== clip.focalPoint[1]) onClip(row.sceneId, { ...asChange(clip), focalPoint: [x, y] });
+          }}
+        />
+      ) : clip ? (
+        <button
+          type="button" className="p-0 border-0 bg-transparent flex-shrink-0 rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-sas-accent" disabled={busy}
+          data-testid={`video-middle-${row.sceneId}`} title="Choose the middle of the picture" aria-label={`Choose the middle of the picture of ${row.name}`}
+          onClick={(): void => setLooking({ what: 'middle', ms: clip.inMs + Math.min(250, Math.floor((clip.outMs - clip.inMs) / 4)) })}
+        >
+          <Still api={api} sceneId={row.sceneId} of={clip.poster?.sha256} />
+        </button>
+      ) : (
+        <Still api={api} sceneId={row.sceneId} of={undefined} />
+      )}
       <div className="min-w-0 w-56 flex-shrink-0">
         <div className="text-xs text-sas-text truncate">{row.name}</div>
         <div className="text-[11px] text-sas-muted font-mono tabular-nums whitespace-nowrap">{row.bars} bars · {clock(row.startMs)} in the song</div>
@@ -136,11 +218,11 @@ function Row({ api, row, filmMs, own, busy, onClip, onOwn, onDropped }: {
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <label className="flex items-center gap-1 text-[11px] text-sas-muted">
             From
-            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-from-${row.sceneId}`} value={from} disabled={busy} data-clip-time={row.sceneId} onChange={(e): void => setFrom(e.target.value)} onBlur={onLeave} onKeyDown={onKey} />
+            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-from-${row.sceneId}`} value={from} disabled={busy} data-clip-time={row.sceneId} onFocus={(): void => look('from', from)} onChange={(e): void => { setFrom(e.target.value); look('from', e.target.value); }} onBlur={onLeave} onKeyDown={onKey} />
           </label>
           <label className="flex items-center gap-1 text-[11px] text-sas-muted">
             to
-            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-to-${row.sceneId}`} value={to} disabled={busy} data-clip-time={row.sceneId} onChange={(e): void => setTo(e.target.value)} onBlur={onLeave} onKeyDown={onKey} />
+            <input className={`${INPUT} w-[4.5rem] font-mono tabular-nums`} data-testid={`video-to-${row.sceneId}`} value={to} disabled={busy} data-clip-time={row.sceneId} onFocus={(): void => look('to', to)} onChange={(e): void => { setTo(e.target.value); look('to', e.target.value); }} onBlur={onLeave} onKeyDown={onKey} />
           </label>
           <label className="flex items-center gap-1 text-[11px] text-sas-muted">
             When the scene plays longer

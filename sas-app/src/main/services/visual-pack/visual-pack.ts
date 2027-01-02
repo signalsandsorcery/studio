@@ -9,6 +9,7 @@
 import { execFile } from 'child_process';
 import crypto from 'crypto';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 import {
@@ -26,6 +27,7 @@ import {
   encodersArgs,
   factsArgs,
   filmFactsFrom,
+  frameArgs,
   h264EncodersFrom,
   loopArgs,
   posterArgs,
@@ -34,6 +36,7 @@ import {
   stageArgs,
   type FilmFacts,
   type H264Encoder,
+  STAGE_FPS,
 } from './film-commands';
 
 export type VisualPackErrorCode = 'FFMPEG_MISSING' | 'NOT_A_FILM' | 'FILM_TOO_LONG' | 'NO_H264_ENCODER' | 'FFMPEG_FAILED' | 'STOPPED';
@@ -172,6 +175,24 @@ export async function readyFilm(tools: VisualPackTools, source: string, folder: 
     mime: 'video/mp4',
     codecs: codecsFor(facts.videoProfile, facts.width, facts.height),
   };
+}
+
+/**
+ * One frame of a ready film as a JPEG, to look at while a clip's times are chosen. It is written to a file of its own
+ * in the system's folder for such files and taken away again: nothing is added to the pack folder.
+ */
+export async function filmFrame(tools: VisualPackTools, folder: string, film: StoryboardFilm, atMs: number, signal?: AbortSignal): Promise<Buffer> {
+  const stage = path.join(folder, path.basename(film.fileName));
+  // the last frame of a film starts one frame before its end
+  const at = Math.max(0, Math.min(Math.round(atMs), film.durationMs - Math.ceil(1000 / STAGE_FPS)));
+  const output = path.join(os.tmpdir(), `film-frame-${crypto.randomBytes(8).toString('hex')}.jpg`);
+  try {
+    const ran = await run(tools.ffmpeg, frameArgs(stage, output, at), SMALL_TIMEOUT_MS, signal);
+    if (ran.code !== 0) throw new VisualPackError('FFMPEG_FAILED', `The frame could not be read: ${ran.stderr.trim().split('\n').pop() ?? ''}`.trim());
+    return await fs.promises.readFile(output);
+  } finally {
+    await fs.promises.rm(output, { force: true });
+  }
 }
 
 /** The still and the loop of one scene's clip, cut from the ready film in `folder`. */

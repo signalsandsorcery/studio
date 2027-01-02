@@ -49,6 +49,10 @@ function rig() {
       return of(projectId);
     },
     still: async (_projectId, sceneId) => (sceneId === 'scene-1' ? { mime: 'image/webp', bytes: Buffer.from('still') } : null),
+    frame: async (projectId, film, atMs) => {
+      asked.push(['frame', projectId, film, atMs]);
+      return film === 'film' ? { mime: 'image/jpeg', bytes: Buffer.from(`frame ${atMs}`) } : null;
+    },
     forget: async (projectId) => {
       kept.delete(projectId);
       return of(projectId);
@@ -132,6 +136,14 @@ describe("the Video tab's calls", () => {
     expect(await calls.still('scene-1')).toEqual({ ok: true, data: `data:image/webp;base64,${Buffer.from('still').toString('base64')}` });
     expect(await calls.still('scene-2')).toEqual({ ok: true, data: null });
     expect(await calls.still(2)).toMatchObject({ ok: false, errorCode: 'INVALID_PARAMS' });
+  });
+
+  it('a frame of the film is an address to show; what names no film or no time is refused before the film is asked', async () => {
+    const { calls, asked } = rig();
+    expect(await calls.frame('film', 4500)).toEqual({ ok: true, data: `data:image/jpeg;base64,${Buffer.from('frame 4500').toString('base64')}` });
+    expect(await calls.frame('other', 0)).toEqual({ ok: true, data: null });
+    for (const [film, at] of [[7, 0], ['film', '4500'], ['film', NaN], ['film', -1], ['film', Infinity]]) expect(await calls.frame(film, at)).toMatchObject({ ok: false, errorCode: 'INVALID_PARAMS' });
+    expect(asked).toEqual([['frame', 'p1', 'film', 4500], ['frame', 'p1', 'other', 0]]);
   });
 
   it('a run can be stopped; Stop with nothing running says so; another project is not stopped', async () => {

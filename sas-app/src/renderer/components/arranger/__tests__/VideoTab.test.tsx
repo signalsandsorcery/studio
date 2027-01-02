@@ -29,6 +29,7 @@ function rig(first: SongVisualsView) {
     takeFilm: jest.fn(async (_source: string, _sceneId?: string) => yes(viewOf(withFilm))),
     layAlong: jest.fn(async () => yes(viewOf(withFilm))),
     still: jest.fn(async (sceneId: string) => ({ ok: true as const, data: `data:image/webp;base64,${sceneId}` })),
+    frame: jest.fn(async (film: string, atMs: number) => ({ ok: true as const, data: `data:image/jpeg;base64,${film}-${atMs}` })),
     change: jest.fn(async (change) => yes(viewOf({ ...withFilm, joinStyle: change.joinStyle, clips: { ...withFilm.clips, ...(change.clips as Record<string, StoryboardClip>) } }, { baseAddress: change.baseAddress }))),
     forget: jest.fn(async () => yes(viewOf(EMPTY_STORYBOARD))),
     stop: jest.fn(async () => ({ ok: true as const, data: true })),
@@ -116,6 +117,61 @@ describe('the Video tab', () => {
     await waitFor(() => expect(api.change).toHaveBeenCalledTimes(2));
     expect(api.change.mock.calls[1][0].clips['scene-2']).toMatchObject({ inMs: 86_292, outMs: 120_000 });
     expect(sent.clips['scene-1']).toEqual({ film: 'film', inMs: 0, outMs: 43_146, tailHandleMs: 2000, overflow: 'crossfade-loop', focalPoint: [0.5, 0.5] });
+  });
+
+  it('while a time is written the frame of the film at that time is shown, and the still comes back when the row is left', async () => {
+    const { api } = rig(viewOf(withFilm));
+    render(<VideoTab api={api} />);
+    const from = (await screen.findByTestId('video-from-scene-2')) as HTMLInputElement;
+    expect(screen.queryByTestId('video-look-scene-2')).toBeNull();
+    fireEvent.focus(from);
+    const frame = async (): Promise<string> => ((await screen.findByTestId('video-look-frame-scene-2')) as HTMLImageElement).src;
+    await waitFor(async () => expect(await frame()).toBe('data:image/jpeg;base64,film-86292'));
+    expect(screen.getByTestId('video-look-scene-2').textContent).toBe('begins with 1:26.3');
+    expect(screen.queryByTestId('video-still-scene-2')).toBeNull();
+    // letter by letter: only the time that stands is asked for
+    for (const value of ['1', '1:', '1:3', '1:30']) fireEvent.change(from, { target: { value } });
+    await waitFor(async () => expect(await frame()).toBe('data:image/jpeg;base64,film-90000'));
+    expect(api.frame.mock.calls.map(([, at]) => at)).toEqual([86_292, 90_000]);
+    // a time past the film, or none, keeps the last frame
+    fireEvent.change(from, { target: { value: '9:99:99' } });
+    fireEvent.change(from, { target: { value: '59:00' } });
+    expect(screen.getByTestId('video-look-scene-2').textContent).toBe('begins with 1:30.0');
+    // the other end of the same clip
+    const to = screen.getByTestId('video-to-scene-2');
+    fireEvent.change(from, { target: { value: '1:30' } });
+    fireEvent.blur(from, { relatedTarget: to });
+    fireEvent.focus(to);
+    await waitFor(async () => expect(await frame()).toBe('data:image/jpeg;base64,film-129438'));
+    expect(screen.getByTestId('video-look-scene-2').getAttribute('data-look')).toBe('to');
+    fireEvent.blur(to);
+    await waitFor(() => expect(screen.queryByTestId('video-look-scene-2')).toBeNull());
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
+    expect(api.change.mock.calls[0][0].clips['scene-2']).toMatchObject({ inMs: 90_000, outMs: 129_438 });
+  });
+
+  it('a click on a scene\'s still shows the whole frame, and a click in it says where the middle of the picture is', async () => {
+    const { api } = rig(viewOf(withFilm, { baseAddress: 'visuals' }));
+    render(<VideoTab api={api} />);
+    fireEvent.click(await screen.findByTestId('video-middle-scene-1'));
+    const frame = (await screen.findByTestId('video-look-frame-scene-1')) as HTMLImageElement;
+    // the frame the still is of: a quarter of a second into the clip
+    expect([frame.src, screen.getByTestId('video-look-scene-1').textContent]).toEqual(['data:image/jpeg;base64,film-250', 'click the middle of the picture']);
+    expect(screen.getByTestId('video-middle-mark-scene-1').style.left).toBe('50%');
+    frame.getBoundingClientRect = () => ({ left: 100, top: 40, width: 192, height: 108, right: 292, bottom: 148, x: 100, y: 40, toJSON: () => ({}) });
+    fireEvent.click(frame, { clientX: 100 + 48, clientY: 40 + 81 });
+    await waitFor(() => expect(api.change).toHaveBeenCalledTimes(1));
+    const sent = api.change.mock.calls[0][0];
+    expect(sent.clips['scene-1']).toEqual({ film: 'film', inMs: 0, outMs: 43_146, tailHandleMs: 2000, overflow: 'crossfade-loop', focalPoint: [0.25, 0.75] });
+    expect(sent.clips['scene-2'].focalPoint).toEqual([0.5, 0.5]);
+    await waitFor(() => expect(screen.queryByTestId('video-look-scene-1')).toBeNull());
+
+    // Escape leaves it as it was; a click outside the picture's box is held at its edge
+    fireEvent.click(screen.getByTestId('video-middle-scene-2'));
+    await screen.findByTestId('video-look-frame-scene-2');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('video-look-scene-2')).toBeNull());
+    expect(api.change).toHaveBeenCalledTimes(1);
   });
 
   it('a time that cannot be is said beside the row and nothing is sent; the same times send nothing', async () => {

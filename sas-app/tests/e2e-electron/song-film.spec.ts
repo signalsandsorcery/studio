@@ -118,6 +118,30 @@ test.describe('A film for a song, in a disposable desktop profile', () => {
     await expect(page.getByTestId('video-from-scene-3')).toHaveValue('0:04.5');
     await expect(page.getByTestId('video-overflow-scene-3')).toHaveValue('fit-rate');
 
+    // while a time is written the tab shows the frame of the film at that time, from the app's own ffmpeg
+    await page.getByTestId('video-from-scene-1').focus();
+    const looked = page.getByTestId('video-look-frame-scene-1');
+    await expect.poll(() => looked.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight, img.dataset.at]).catch(() => null)).toEqual([320, 180, '0']);
+    const first = await looked.getAttribute('src');
+    await page.getByTestId('video-from-scene-1').fill('0:01.5');
+    await expect.poll(() => looked.getAttribute('data-at')).toBe('1500');
+    expect(await looked.getAttribute('src')).not.toBe(first);
+    await page.getByTestId('video-from-scene-1').fill('0:00');
+    await page.getByTestId('video-address').focus();
+    await expect(page.getByTestId('video-look-scene-1')).toHaveCount(0);
+
+    // a click on the still shows the whole frame; a click in it says where the middle of the picture is, and the still is cut anew
+    const stillBefore = await page.getByTestId('video-still-scene-1').getAttribute('src');
+    await page.getByTestId('video-middle-scene-1').click();
+    await expect.poll(() => page.getByTestId('video-look-frame-scene-1').evaluate((img: HTMLImageElement) => img.naturalWidth).catch(() => 0)).toBe(320);
+    const box = (await page.getByTestId('video-look-frame-scene-1').boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.5);
+    await expect(page.getByTestId('video-look-scene-1')).toHaveCount(0);
+    // to a hundredth, as the pointer's whole pixels allow
+    const middleNow = async (): Promise<number[]> => ((await page.evaluate(() => (window as unknown as Calls).electronAPI.songVisuals.read())).data.storyboard.clips['scene-1'] as { focalPoint: number[] }).focalPoint.map((n) => Math.round(n * 20) / 20);
+    await expect.poll(middleNow).toEqual([0.2, 0.5]);
+    await expect.poll(() => page.getByTestId('video-still-scene-1').getAttribute('src')).not.toBe(stillBefore);
+
     // a scene gets a clip of its own by tool; the tab reads it when it is opened again
     const own = await settled(page, 'song_visuals_set_film', { path: film, sceneId: 'scene-2' }) as unknown as Facts;
     expect([own.files, own.scenes[1]!.clip]).toEqual([8, { film: 'clip-scene-2', inMs: 0, outMs: 2000, overflow: 'crossfade-loop', ownClip: true }]);

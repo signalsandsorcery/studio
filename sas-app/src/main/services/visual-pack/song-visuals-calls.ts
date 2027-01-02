@@ -68,6 +68,8 @@ export interface SongVisualsCalls {
   layAlong(): Promise<SongVisualsReply>;
   /** The still of a scene's clip as an address the window can show, or null. */
   still(sceneId: unknown): Promise<SongVisualsReply<string | null>>;
+  /** One whole frame of a ready film at a time, as an address the window can show, or null. */
+  frame(film: unknown, atMs: unknown): Promise<SongVisualsReply<string | null>>;
   change(change: unknown): Promise<SongVisualsReply>;
   forget(): Promise<SongVisualsReply>;
   /** Stops what is being made for the open song. True when there was something to stop. */
@@ -111,6 +113,18 @@ export function songVisualsCalls(deps: SongVisualsDeps): SongVisualsCalls {
     },
 
     layAlong: () => call((projectId, parts, signal) => deps.service.layAlong(projectId, parts, { signal, onProgress: progressOf(projectId) })),
+
+    frame: async (film, atMs) => {
+      if (typeof film !== 'string' || typeof atMs !== 'number' || !Number.isFinite(atMs) || atMs < 0) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Which film, and when in it?' };
+      const song = await deps.song();
+      if (!song.ok) return { ok: false, errorCode: 'NO_SONG', error: song.error };
+      try {
+        const frame = await deps.service.frame(song.projectId, film, atMs);
+        return { ok: true, data: frame ? `data:${frame.mime};base64,${frame.bytes.toString('base64')}` : null };
+      } catch (error) {
+        return songVisualsRefusal(error);
+      }
+    },
 
     still: async (sceneId) => {
       if (typeof sceneId !== 'string') return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Which scene?' };

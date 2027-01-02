@@ -1556,6 +1556,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     takeFilm: (source: string, sceneId?: string) => ipcRenderer.invoke('songVisuals:takeFilm', source, sceneId ?? null),
     layAlong: () => ipcRenderer.invoke('songVisuals:layAlong'),
     still: (sceneId: string) => ipcRenderer.invoke('songVisuals:still', sceneId),
+    frame: (film: string, atMs: number) => ipcRenderer.invoke('songVisuals:frame', film, atMs),
     change: (change: SongVisualsChange) => ipcRenderer.invoke('songVisuals:change', change),
     forget: () => ipcRenderer.invoke('songVisuals:forget'),
     stop: () => ipcRenderer.invoke('songVisuals:stop'),
@@ -3043,6 +3044,8 @@ export interface ElectronAPI {
     layAlong: () => Promise<SongVisualsReply>;
     /** The still of a scene's clip, as an address an image can show. */
     still: (sceneId: string) => Promise<SongVisualsReply<string | null>>;
+    /** One whole frame of a ready film at a time, as an address an image can show. */
+    frame: (film: string, atMs: number) => Promise<SongVisualsReply<string | null>>;
     change: (change: SongVisualsChange) => Promise<SongVisualsReply>;
     forget: () => Promise<SongVisualsReply>;
     stop: () => Promise<SongVisualsReply<boolean>>;

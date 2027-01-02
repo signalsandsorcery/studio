@@ -167,6 +167,44 @@ withFfmpeg('giving a song a film', () => {
     await expect(one.layAlong('p1', scenes)).rejects.toThrow(/choose one first/);
   });
 
+  it('a frame of the ready film can be looked at: another time, another frame; nothing is added to the folder', async () => {
+    const made = await service().takeFilm('p1', source, scenes);
+    const before = fs.readdirSync(made.packFolder).sort();
+    const [early, late, past] = [await service().frame('p1', 'film', 500), await service().frame('p1', 'film', 5000), await service().frame('p1', 'film', 999_999)];
+    for (const frame of [early, late, past]) expect([frame?.mime, frame?.bytes.subarray(0, 2).toString('hex')]).toEqual(['image/jpeg', 'ffd8']);
+    expect(early!.bytes.equals(late!.bytes)).toBe(false);
+    expect(await service().frame('p1', 'nothing', 0)).toBeNull();
+    expect(await service().frame('p1', 'film', NaN)).toBeNull();
+    expect(await service().frame('p9', 'film', 0)).toBeNull();
+    expect(fs.readdirSync(made.packFolder).sort()).toEqual(before);
+  });
+
+  it('the middle of a scene\'s picture is the point that was chosen: its still shows that side of the film', async () => {
+    // red on the left half, blue on the right
+    const halves = path.join(work, 'Halves.mov');
+    execFileSync(BINARY, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=320x360:r=24:d=7', '-f', 'lavfi', '-i', 'color=c=blue:s=320x360:r=24:d=7',
+      '-filter_complex', 'hstack', '-c:v', 'mpeg4', '-q:v', '3', halves]);
+    const first = await service().takeFilm('p1', halves, scenes);
+    const colourOf = (fileName: string): number[] => [...execFileSync(BINARY, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', path.join(first.packFolder, fileName), '-vf', 'scale=1:1', '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];
+    const moved = asChange(first);
+    const changed = await service().change('p1', { ...moved, clips: {
+      ...moved.clips,
+      'scene-1': { ...moved.clips['scene-1'], focalPoint: [0.1, 0.5] },
+      'scene-2': { ...moved.clips['scene-2'], focalPoint: [0.9, 0.5] },
+    } });
+    const [left, right, middle] = ['scene-1', 'scene-2', 'scene-3'].map((id) => colourOf(changed.storyboard.clips[id].poster!.fileName));
+    expect(left[0]).toBeGreaterThan(200);
+    expect(left[2]).toBeLessThan(60);
+    expect(right[2]).toBeGreaterThan(200);
+    expect(right[0]).toBeLessThan(60);
+    // the middle of the film: half of each
+    expect(Math.abs(middle[0] - middle[2])).toBeLessThan(60);
+    // the point was kept, and only the two moved clips were cut anew
+    expect(changed.storyboard.clips['scene-1'].focalPoint).toEqual([0.1, 0.5]);
+    expect(changed.storyboard.clips['scene-3'].poster).toEqual(first.storyboard.clips['scene-3'].poster);
+    expect(changed.storyboard.clips['scene-1'].poster).not.toEqual(first.storyboard.clips['scene-1'].poster);
+  });
+
   it('taking the pictures away leaves an empty storyboard and no file', async () => {
     const one = service();
     const made = await one.takeFilm('p1', source, scenes);

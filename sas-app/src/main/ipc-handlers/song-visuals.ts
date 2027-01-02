@@ -24,6 +24,7 @@ export function installSongVisualsIpc(given?: SongVisualsDeps): void {
   ipcMain.handle('songVisuals:takeFilm', userIntentHandler('songVisuals:takeFilm', (_e, source: unknown, sceneId: unknown) => answer((c) => c.takeFilm(source, sceneId))));
   ipcMain.handle('songVisuals:layAlong', userIntentHandler('songVisuals:layAlong', () => answer((c) => c.layAlong())));
   ipcMain.handle('songVisuals:still', (_e, sceneId: unknown) => answer((c) => c.still(sceneId)));
+  ipcMain.handle('songVisuals:frame', (_e, film: unknown, atMs: unknown) => answer((c) => c.frame(film, atMs)));
   ipcMain.handle('songVisuals:change', userIntentHandler('songVisuals:change', (_e, change: unknown) => answer((c) => c.change(change))));
   ipcMain.handle('songVisuals:forget', userIntentHandler('songVisuals:forget', () => answer((c) => c.forget())));
   ipcMain.handle('songVisuals:stop', () => answer((c) => c.stop()));

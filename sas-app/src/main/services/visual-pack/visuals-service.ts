@@ -18,7 +18,7 @@ import {
   type StoryboardClip,
 } from '../../../shared/sasplay/song-visuals';
 import type { KeptStoryboard, StoryboardStore } from './storyboard-store';
-import { readyFilm, scenePictures, sweepPack, type VisualPackTools } from './visual-pack';
+import { filmFrame, readyFilm, scenePictures, sweepPack, type VisualPackTools } from './visual-pack';
 
 export interface ProjectVisuals extends KeptStoryboard {
   /** The folder with the ready files: what the artist puts at the base address. */
@@ -51,6 +51,12 @@ export interface VisualsService {
   layAlong(projectId: string, scenes: readonly FilmSpan[], options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
   /** The still of a scene's clip, to show it. Null when there is none. */
   still(projectId: string, sceneId: string): Promise<{ mime: 'image/webp' | 'image/jpeg'; bytes: Buffer } | null>;
+  /**
+   * One whole frame of a ready film of the project at `atMs`, small, to look at while a clip's times or its middle
+   * are chosen. Null when the project has no such film or the frame cannot be read. It waits for nothing: a film that
+   * is being made ready meanwhile answers null or its old picture.
+   */
+  frame(projectId: string, film: string, atMs: number): Promise<{ mime: 'image/jpeg'; bytes: Buffer } | null>;
   /** Keeps the changed clips, join and address. A clip that moved gets a fresh still and loop. */
   change(projectId: string, change: VisualsChange, options?: { signal?: AbortSignal; onProgress?: VisualsProgress }): Promise<ProjectVisuals>;
   /** Takes the project's pictures away, files and all. */
@@ -167,6 +173,17 @@ export function visualsService(deps: { store: StoryboardStore; tools: () => Prom
           return null;
         }
       }),
+
+    frame: async (projectId, film, atMs) => {
+      try {
+        const { storyboard } = await store.read(projectId);
+        if (!Object.prototype.hasOwnProperty.call(storyboard.films, film) || !Number.isFinite(atMs)) return null;
+        const bytes = await filmFrame(await deps.tools(), await store.packFolder(projectId), storyboard.films[film], atMs);
+        return { mime: 'image/jpeg' as const, bytes };
+      } catch {
+        return null;
+      }
+    },
 
     change: (projectId, change, options = {}) =>
       inTurn(projectId, () => tidy(projectId, async () => {

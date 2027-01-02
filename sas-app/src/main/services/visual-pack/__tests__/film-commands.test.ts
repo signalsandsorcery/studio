@@ -103,7 +103,7 @@ describe('the commands', () => {
     const args = loopArgs('stage.mp4', 'loop.mp4', clip, 'libx264');
     expect([after(args, '-ss'), after(args, '-t')]).toEqual(['4.000', '2.500']);
     expect(args.indexOf('-ss')).toBeLessThan(args.indexOf('-i'));
-    expect(after(args, '-vf')).toBe("crop='min(iw,ih)':'min(iw,ih)':'(iw-min(iw,ih))*0.2500':'(ih-min(iw,ih))*1.0000',scale=256:256,setsar=1");
+    expect(after(args, '-vf')).toBe("crop='min(iw,ih)':'min(iw,ih)':'max(0,min(iw-min(iw,ih),iw*0.2500-min(iw,ih)/2))':'max(0,min(ih-min(iw,ih),ih*1.0000-min(iw,ih)/2))',scale=256:256,setsar=1");
     expect(after(loopArgs('stage.mp4', 'loop.mp4', { ...clip, outMs: 4800 }, 'libx264'), '-t')).toBe('0.800');
   });
 
@@ -116,7 +116,7 @@ describe('the commands', () => {
   });
 
   it('a focal point outside the picture is held at its edge', () => {
-    expect(squareFilter([-1, 2])).toContain("*0.0000':'(ih-min(iw,ih))*1.0000'");
+    expect(squareFilter([-1, 2])).toContain("iw*0.0000-min(iw,ih)/2))':'max(0,min(ih-min(iw,ih),ih*1.0000-min(iw,ih)/2))'");
   });
 
   it('the codecs word follows the profile the encoder wrote and the size', () => {

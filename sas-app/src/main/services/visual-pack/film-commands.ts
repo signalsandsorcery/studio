@@ -123,10 +123,15 @@ function seconds(ms: number): string {
   return (ms / 1000).toFixed(3);
 }
 
-/** The square cut around a focal point (x and y from 0 to 1), scaled to the small view. */
+/**
+ * The square cut around a focal point (x and y from 0 to 1), scaled to the small view. The point is the middle of the
+ * square, as it is the middle of what a player shows; near an edge the square stops at the edge.
+ */
 export function squareFilter(focalPoint: readonly [number, number]): string {
   const [x, y] = focalPoint.map((n) => Math.min(1, Math.max(0, n)).toFixed(4));
-  return `crop='min(iw,ih)':'min(iw,ih)':'(iw-min(iw,ih))*${x}':'(ih-min(iw,ih))*${y}',scale=${LOOP_SIDE}:${LOOP_SIDE},setsar=1`;
+  const side = 'min(iw,ih)';
+  const from = (length: string, at: string): string => `'max(0,min(${length}-${side},${length}*${at}-${side}/2))'`;
+  return `crop='${side}':'${side}':${from('iw', x)}:${from('ih', y)},scale=${LOOP_SIDE}:${LOOP_SIDE},setsar=1`;
 }
 
 /** A scene's short silent loop for the small view: the start of its clip, square. */
@@ -143,6 +148,12 @@ export function posterArgs(stage: string, output: string, clip: { inMs: number; 
   const at = clip.inMs + Math.min(250, Math.floor((clip.outMs - clip.inMs) / 4));
   const still = kind === 'webp' ? ['-c:v', 'libwebp', '-quality', '80', '-f', 'webp'] : ['-c:v', 'mjpeg', '-q:v', '4', '-pix_fmt', 'yuvj420p', '-f', 'mjpeg'];
   return [...QUIET, '-ss', seconds(at), '-i', stage, '-map', '0:v:0', '-frames:v', '1', '-vf', squareFilter(clip.focalPoint), '-an', ...still, output];
+}
+
+/** One whole frame of a ready film, small, to look at in the window: the frame shown at `atMs`. */
+export const LOOK_WIDTH = 320;
+export function frameArgs(stage: string, output: string, atMs: number): string[] {
+  return [...QUIET, '-ss', seconds(atMs), '-i', stage, '-map', '0:v:0', '-frames:v', '1', '-vf', `scale=${LOOK_WIDTH}:-2`, '-an', '-c:v', 'mjpeg', '-q:v', '5', '-pix_fmt', 'yuvj420p', '-f', 'mjpeg', output];
 }
 
 /**
