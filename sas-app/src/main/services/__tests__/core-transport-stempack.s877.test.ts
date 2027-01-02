@@ -65,6 +65,9 @@ async function job(id: unknown): Promise<{ status: string; result?: unknown; err
   }
 }
 
+/** A level that somebody set for a scene: then the song's scenes are left as loud as they are, and it is rendered in one piece. */
+const setSceneLevel = (): void => { (coreScenes(activeCoreDocument()!.doc.project)[0].scene as { levelDb: number }).levelDb = -3; };
+
 function changesOf(j: { result?: unknown }): Record<string, unknown> {
   return ((j.result as { changes?: Record<string, unknown> }).changes ?? j.result) as Record<string, unknown>;
 }
@@ -297,6 +300,7 @@ describe('arrangement_export writes the song for the player', () => {
   const made = async (params: Record<string, unknown>) => job(((await H.arrangement_export({ path: dir, name: 'Song', outputs: ['sasplay'], ...params })).changes as { jobId?: string }).jobId);
 
   it.each([48_000, 44_100])('one file, of the mix at the streaming loudness, a scene for each section; rendered at %i Hz', async (rate) => {
+    setSceneLevel();
     renderRate = rate;
     const asked: unknown[] = [];
     _setCoreExportMasteringForTests({ ...mastering, master: master(asked) });
@@ -337,6 +341,7 @@ describe('arrangement_export writes the song for the player', () => {
 
   // A virus scanner reads the new mix, and has it open for good or for a moment. Only Windows then refuses to delete it.
   (process.platform === 'win32' ? it : it.skip).each(['for good', 'for a moment'])('a mix that another program has open %s: the song is exported all the same', async (how) => {
+    setSceneLevel();
     let held: Awaited<ReturnType<typeof heldByAnotherProgram>> | null = null;
     const plain = master([]);
     _setCoreExportMasteringForTests({ ...mastering, master: async (tool, args) => {

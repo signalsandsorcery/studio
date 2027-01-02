@@ -49,18 +49,19 @@ export function sceneGainDbOf(entry: SceneGainEntry): number {
 
 const cachedAutoSolvedGains = new Map<string, Readonly<Record<string, number>>>();
 
-/** Measure BS.1770-4 gated integrated loudness (LUFS) and sample peak (dBFS) over the musical bars of a rendered float WAV. */
-function measureRenderedSceneWav(wavPath: string, musicalSeconds: number): { lufs: number | null; peakDb: number } {
+/** Measure BS.1770-4 gated integrated loudness (LUFS) and sample peak (dBFS) over the musical bars of a rendered float WAV, which begin at `startSeconds`. */
+function measureRenderedSceneWav(wavPath: string, startSeconds: number, musicalSeconds: number): { lufs: number | null; peakDb: number } {
   const reader = new WavReader(wavPath);
   try {
     const { sampleRate, channels: srcCh, frames: totalFrames } = reader.info;
-    const frames = Math.max(1, Math.min(totalFrames, Math.round(musicalSeconds * sampleRate)));
+    const first = Math.min(totalFrames - 1, Math.round(startSeconds * sampleRate));
+    const frames = Math.max(1, Math.min(totalFrames - first, Math.round(musicalSeconds * sampleRate)));
     const left = new Float32Array(frames);
     const right = new Float32Array(frames);
     let peak = 0;
     for (let pos = 0; pos < frames; pos += CHUNK_FRAMES) {
       const count = Math.min(CHUNK_FRAMES, frames - pos);
-      const raw = reader.read(pos, count);
+      const raw = reader.read(first + pos, count);
       for (let f = 0; f < count; f += 1) {
         const l = raw[f * srcCh];
         const r = raw[f * srcCh + (srcCh > 1 ? 1 : 0)];
@@ -81,9 +82,65 @@ function measureRenderedSceneWav(wavPath: string, musicalSeconds: number): { luf
   }
 }
 
+interface RenderedScene {
+  sceneId: string;
+  wav: string;
+  /** Where its bars begin in that file, and how long they are. */
+  startSec: number;
+  musicalSec: number;
+  bars: number;
+}
+
+/**
+ * The linear gains that make the scenes equally loud (BS.1770-4, within the limits of `solveKickMatch`). Of a whole song they are
+ * kept until the project changes; `some` of its scenes take those, or are matched to each other.
+ */
+function balancedSceneGains(t: CoreArrangementTarget, scenes: readonly RenderedScene[], some: boolean): ReadonlyMap<string, number> {
+  const cacheKey = `${t.projectId}:${(t.doc as { seq?: number }).seq ?? 0}`;
+  let solvedByScene = some ? cachedAutoSolvedGains.get(cacheKey) : undefined;
+  if (!solvedByScene) {
+    const profiles = scenes.flatMap((r): KickProfileScene[] => {
+      const { lufs, peakDb } = measureRenderedSceneWav(r.wav, r.startSec, r.musicalSec);
+      if (lufs === null || !Number.isFinite(lufs)) return [];
+      return [{ version: 'core-1', scene_id: r.sceneId, inputs_hash: '', no_kick: true, kel: null, confidence: { value: 0 }, peaks: { true_peak_dbtp: peakDb }, loudness: { integrated_lufs: lufs } }];
+    });
+    if (profiles.length < 2) return new Map();
+    const solved = solveKickMatch({ version: 'core-1', scenes: profiles }, { matchOn: 'overall', bars: Object.fromEntries(scenes.map(({ sceneId, bars }) => [sceneId, bars])) });
+    if (solved.status !== 'matched') return new Map();
+    solvedByScene = Object.fromEntries(solved.scenes.flatMap(({ sceneId, gainDb }) => (typeof gainDb === 'number' && Number.isFinite(gainDb) ? [[String(sceneId), gainDb]] : [])));
+    if (!some) {
+      if (cachedAutoSolvedGains.size > 16) cachedAutoSolvedGains.clear();
+      cachedAutoSolvedGains.set(cacheKey, solvedByScene);
+    }
+  }
+  return new Map(Object.entries(solvedByScene).map(([sceneId, gainDb]) => [sceneId, dbToLinear(gainDb)]));
+}
+
+/** The files of a song's own render, one for each scene and each as long as the song, with the gains that make them equally loud. */
+export function withBalancedGains(t: CoreArrangementTarget, timeline: StempackTimelineInput, files: readonly { sceneId: string; wav: string }[], some = false): { sceneId: string; wav: string; gain?: number }[] {
+  let qn = 0;
+  const places = new Map(timeline.sections.flatMap(({ sceneId, lengthBars, meter }) => {
+    const [from, long] = [qn, (lengthBars * meter.num * 4) / meter.den].map((beats) => (beats * 60) / timeline.bpm);
+    qn += (lengthBars * meter.num * 4) / meter.den;
+    return sceneId && lengthBars > 0 ? [[sceneId, { startSec: from, musicalSec: long, bars: lengthBars }] as const] : [];
+  }));
+  const gains = balancedSceneGains(t, files.flatMap((file) => { const place = places.get(file.sceneId); return place ? [{ ...file, ...place }] : []; }), some);
+  return files.map((file) => ({ ...file, gain: gains.get(file.sceneId) }));
+}
+
+/** Whether nobody has set a level for any of these scenes (legacy kick-only gains do not count): then they are made equally loud. */
+function hasNoSceneLevels(sceneIds: readonly string[], scenesById: ReadonlyMap<string, CoreScene>, sceneGains: SceneGainsMap): boolean {
+  return new Set(sceneIds).size > 1 && sceneIds.every((id) => {
+    const level = scenesById.get(id)?.levelDb;
+    return Math.abs((typeof level === 'number' && Number.isFinite(level) ? level : 0) + sceneGainDbOf(sceneGains[id])) < 0.05;
+  });
+}
+
 export interface CanonicalMinstrelTimeline<T extends StempackTimelineInput = StempackTimelineInput> {
   timeline: T;
   fullSceneMode: boolean;
+  /** The song plays as it is arranged, and its scenes are made equally loud. In `fullSceneMode` that is seen to there. */
+  balanceScenes: boolean;
   sceneGains: SceneGainsMap;
 }
 
@@ -118,7 +175,7 @@ export function hasLinearArrangementShaping(
 
 /**
  * Build the canonical 1-section-per-unique-scene timeline when `arrDoc` has linear arrangement shaping; otherwise
- * return `baseTimeline` untouched (`fullSceneMode: false`).
+ * return `baseTimeline` untouched (`fullSceneMode: false`), with the word whether its scenes are to be made equally loud.
  */
 export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput>(
   t: CoreArrangementTarget,
@@ -126,10 +183,11 @@ export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput
   arrDoc: ArrangementDoc | null,
 ): CanonicalMinstrelTimeline<T> {
   const sceneGains = (arrDoc?.sceneGains as SceneGainsMap | undefined) ?? {};
-  if (!hasLinearArrangementShaping(t, baseTimeline, arrDoc)) {
-    return { timeline: baseTimeline, fullSceneMode: false, sceneGains };
-  }
   const scenesById = new Map(coreScenes(t.doc.project).map(({ scene }) => [scene.id, scene]));
+  if (!hasLinearArrangementShaping(t, baseTimeline, arrDoc)) {
+    const played = baseTimeline.sections.flatMap((s) => (s.lengthBars > 0 && s.sceneId ? [s.sceneId] : []));
+    return { timeline: baseTimeline, fullSceneMode: false, balanceScenes: hasNoSceneLevels(played, scenesById, sceneGains), sceneGains };
+  }
   const catalogNames = new Map(coreSceneCatalog(t.doc.project).scenes.map((s) => [String(s.id), s.name]));
   const seen = new Set<string>();
   const uniqueScenes: CoreScene[] = [];
@@ -141,7 +199,7 @@ export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput
     uniqueScenes.push(scene);
   }
   if (!uniqueScenes.length) {
-    return { timeline: baseTimeline, fullSceneMode: false, sceneGains };
+    return { timeline: baseTimeline, fullSceneMode: false, balanceScenes: false, sceneGains };
   }
   const canonicalSections: StempackTimelineInput['sections'] = uniqueScenes.map((scene) => ({
     instanceId: `canonical-${scene.id}`,
@@ -158,6 +216,7 @@ export function resolveCanonicalMinstrelTimeline<T extends StempackTimelineInput
       sections: canonicalSections,
     },
     fullSceneMode: true,
+    balanceScenes: false,
     sceneGains,
   };
 }
@@ -288,59 +347,9 @@ export async function renderCanonicalFullSceneWavs(
   // When a project has not manually adjusted scene levels (or only carried legacy isolated-kick `basis: 'kick'` sceneGains),
   // solve pure-linear BS.1770-4 overall-loudness trims (`solveKickMatch` `matchOn: 'overall'`) across the rendered scenes
   // so every scene exports and generates transitions at balanced perceived energy without limiter squash.
-  const allScenesInProject = placements.every((p) => {
-    const sc = scenesById.get(p.sceneId);
-    const lvl = typeof sc?.levelDb === 'number' && Number.isFinite(sc.levelDb) ? sc.levelDb : 0;
-    return Math.abs(lvl + sceneGainDbOf(opts.sceneGains?.[p.sceneId])) < 0.05;
-  });
-  if (allScenesInProject && placements.length >= 2) {
-    const cacheKey = `${t.projectId}:${(t.doc as { seq?: number }).seq ?? 0}`;
-    let solvedByScene = opts.around ? cachedAutoSolvedGains.get(cacheKey) : undefined;
-    if (!solvedByScene && rendered.length >= 2) {
-      const profiles: KickProfileScene[] = [];
-      const barsMap: Record<string, number> = {};
-      for (const r of rendered) {
-        const m = measureRenderedSceneWav(r.cacheWav, r.musicalSec);
-        barsMap[r.sceneId] = r.bars;
-        if (m.lufs !== null && Number.isFinite(m.lufs)) {
-          profiles.push({
-            version: 'core-1',
-            scene_id: r.sceneId,
-            inputs_hash: '',
-            no_kick: true,
-            kel: null,
-            confidence: { value: 0 },
-            peaks: { true_peak_dbtp: m.peakDb },
-            loudness: { integrated_lufs: m.lufs },
-          });
-        }
-      }
-      if (profiles.length >= 2) {
-        const solved = solveKickMatch({ version: 'core-1', scenes: profiles }, { matchOn: 'overall', bars: barsMap });
-        if (solved.status === 'matched') {
-          const map: Record<string, number> = {};
-          for (const s of solved.scenes) {
-            if (typeof s.gainDb === 'number' && Number.isFinite(s.gainDb)) {
-              map[String(s.sceneId)] = s.gainDb;
-            }
-          }
-          solvedByScene = map;
-          if (!opts.around) {
-            if (cachedAutoSolvedGains.size > 16) cachedAutoSolvedGains.clear();
-            cachedAutoSolvedGains.set(cacheKey, map);
-          }
-        }
-      }
-    }
-    if (solvedByScene) {
-      for (const r of rendered) {
-        const gDb = solvedByScene[r.sceneId];
-        if (typeof gDb === 'number' && Number.isFinite(gDb)) {
-          const lin = dbToLinear(gDb);
-          if (Number.isFinite(lin)) r.gain = lin;
-        }
-      }
-    }
+  if (hasNoSceneLevels(placements.map(({ sceneId }) => sceneId), scenesById, opts.sceneGains ?? {})) {
+    const solved = balancedSceneGains(t, rendered.map(({ sceneId, cacheWav, musicalSec, bars }) => ({ sceneId, wav: cacheWav, startSec: 0, musicalSec, bars })), Boolean(opts.around));
+    for (const r of rendered) r.gain = solved.get(r.sceneId) ?? r.gain;
   }
 
   const totalFrames = Math.max(1, Math.round(lengthSeconds * sampleRate));

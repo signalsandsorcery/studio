@@ -14,10 +14,12 @@ import * as path from 'path';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { stemSignal, writeFloatWavSync } from './stempack-fixtures';
 import { WavReader } from '../wav-stream';
+import { joinScenes } from '../player-song-export';
 import {
   hasLinearArrangementShaping,
   renderCanonicalFullSceneWavs,
   resolveCanonicalMinstrelTimeline,
+  withBalancedGains,
   sceneGainDbOf,
 } from '../canonical-full-scenes';
 import { _setCoreTransportEngineForTests } from '../../core-arrangement-transport';
@@ -74,6 +76,41 @@ describe('canonical-full-scenes', () => {
     const resolved = resolveCanonicalMinstrelTimeline(target as never, baseTimeline, plainDoc);
     expect(resolved.fullSceneMode).toBe(false);
     expect(resolved.timeline).toBe(baseTimeline);
+
+    // Its scenes are made equally loud, unless somebody has set a level for one of them, or there is only one.
+    const balanced = (timeline: typeof baseTimeline, sceneGains: unknown): boolean =>
+      resolveCanonicalMinstrelTimeline(target as never, timeline, { ...plainDoc, sceneGains } as never).balanceScenes;
+    expect(balanced(baseTimeline, {})).toBe(true);
+    expect(balanced(baseTimeline, { [scenes[0].id]: { gainDb: -3, source: 'user' } })).toBe(false);
+    expect(balanced(baseTimeline, { [scenes[0].id]: { gainDb: -3, source: 'kick-match', match: { basis: 'kick' } } })).toBe(true);
+    expect(balanced({ ...baseTimeline, sections: baseTimeline.sections.slice(0, 1) }, {})).toBe(false);
+  });
+
+  it('makes the scenes of a song as it is arranged equally loud, and keeps what rings on into the next one', async () => {
+    const target = activeCoreDocument()!;
+    const meter = { num: 4, den: 4 };
+    const sections = ['a', 'b'].map((sceneId) => ({ instanceId: sceneId, label: sceneId, lengthBars: 2, meter, sceneId }));
+    const RATE = 48_000, SCENE = 4 * RATE; // two bars at 120 BPM
+    /** A tone in its own four seconds, and a faint one for a second after them. */
+    const tone = (name: string, from: number, level: number): { sceneId: string; wav: string } => {
+      const wav = path.join(tmpDir, `${name}.wav`);
+      const sound = new Float32Array(2 * 3 * SCENE).map((_, i) => {
+        const at = Math.floor(i / 2) - from;
+        return at < 0 || at >= SCENE + RATE ? 0 : Math.sin((2 * Math.PI * 1000 * at) / RATE) * level * (at < SCENE ? 1 : 0.01);
+      });
+      writeFloatWavSync(wav, sound, 2, RATE);
+      return { sceneId: name, wav };
+    };
+    const files = withBalancedGains(target as never, { bpm: 120, pickupBars: 0, sections } as never, [tone('a', 0, 0.2), tone('b', SCENE, 0.1)]);
+    expect(20 * Math.log10(files[0].gain! / files[1].gain!)).toBeCloseTo(-6, 0);
+    const out = path.join(tmpDir, 'joined.wav');
+    await joinScenes({ files, cuts: [] }, [{ enter: 'a', start: 0 }, { enter: 'b', start: SCENE }], out, async () => undefined);
+    const reader = new WavReader(out);
+    const joined = reader.read(0, 3 * SCENE);
+    reader.close();
+    const loudest = (from: number, frames: number): number => joined.subarray(2 * from, 2 * (from + frames)).reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+    expect(20 * Math.log10(loudest(0, SCENE) / loudest(SCENE + RATE, SCENE - RATE))).toBeCloseTo(0, 0);
+    expect(loudest(SCENE, RATE) - loudest(SCENE + RATE, RATE)).toBeGreaterThan(0.005 * 0.2 * files[0].gain!);
   });
 
   it('collapses a 7-section linear arrangement with intro fadeInBeats and play.mask overrides to 1 full canonical section per unique scene', async () => {

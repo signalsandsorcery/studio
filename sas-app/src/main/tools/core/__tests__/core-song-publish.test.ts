@@ -116,7 +116,8 @@ describe('publishing the open song', () => {
     expect(reply).toMatchObject({ ok: true, data: { again: false, song: { title: 'Night Drive', listed: false, link: expect.stringMatching(/^https:.*\/s\/[0-9a-f]{16}$/) } } });
     const [[id, sent]] = [...site];
     expect(sent).toMatchObject({ title: 'Night Drive', visibility: 'unlisted' });
-    expect(rig.outputs).toHaveLength(1);
+    // Nobody set a scene level, so each scene that has tracks is a file of its own, to be made as loud as the other.
+    expect(rig.outputs.map(({ busKeys = [], trackKeys = [] }) => busKeys.length + trackKeys.length > 0)).toEqual([true, true]);
     expect(said).toEqual([...said].sort((a, b) => a - b));
     expect(said[said.length - 1]).toBe(95);
     expect(asked.every(({ token }) => token === `Bearer ${mockToken.now}`)).toBe(true);
