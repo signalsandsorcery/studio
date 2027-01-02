@@ -178,6 +178,24 @@ describe('the song in the player', () => {
     expect((localFrames[1] - localFrames[0]) % BAR).toBe(0);
   });
 
+  it.each([1, 3, 4])('of %i sections that rings on for 4 seconds: its last scene is no longer than its bars, so that going on from there makes no pause, and the end is heard whole', async (count) => {
+    const ring = 4 * 48_000;
+    const song = await written(inBars(['A', 'B', 'C', 'D'].slice(0, count), 4), 120, ring);
+    const { manifest, channels } = song;
+    const rows = Object.values(manifest.song.scenes).map(({ asset }) => manifest.assets[asset].frames);
+    expect(new Set(rows).size === 1 || count === 1).toBe(true);
+    expect(Math.max(...rows)).toBeLessThan(4 * BAR + 1000);
+    const last = manifest.song.arrangement[manifest.song.arrangement.length - 1].scene;
+    const from = manifest.edits.treatments.filter((way) => way.from.sceneId === last);
+    expect(new Set(from.map(({ sourceTrim: [leave] }) => leave)).size).toBe(1);
+    expect(from.map(({ to, overlapAsset }) => [to.sceneId === undefined, manifest.assets[overlapAsset].frames >= ring]).filter(([out, long]) => out !== long)).toEqual([]);
+    expect(manifest.requiredFeatures).toContain('generated-entrances-v1');
+    const { left } = played(song);
+    expect(left.slice(-ring).join() === [...channels[0].subarray(-ring)].join()).toBe(true);
+    // A song that stops with its last bar needs no more of a player than before.
+    expect((await written(inBars(['A', 'B', 'C']), 120, 0)).manifest.requiredFeatures).not.toContain('generated-entrances-v1');
+  });
+
   it('is stored in the order it is played, each sound with its checksum', async () => {
     const song = await written(inBars(['Intro', 'Verse', 'Outro']));
     const names = [...song.files.keys()];
@@ -223,7 +241,10 @@ describe('the song in the player', () => {
     expect(new Set(manifest.edits.treatments.map(({ from, to }) => `${from.sceneId}>${to.sceneId}`)).size).toBe(20);
     for (const { from, to, overlapAsset, sourceTrim, destinationTrim } of manifest.edits.treatments) {
       const join = manifest.assets[overlapAsset].frames;
-      if (from.sceneId) expect(sourceTrim).toEqual([manifest.assets[manifest.song.scenes[from.sceneId].asset].frames - join, manifest.assets[manifest.song.scenes[from.sceneId].asset].frames]);
+      const end = from.sceneId ? manifest.assets[manifest.song.scenes[from.sceneId].asset].frames : 0;
+      // The song's own end is longer than what it takes the place of: it rings on.
+      if (to.sceneId || from.sceneId !== 'scene-4') expect(sourceTrim).toEqual([from.sceneId ? end - join : 0, end]);
+      else expect([sourceTrim, join]).toEqual([[BAR, end], 5000]);
       expect(destinationTrim).toEqual([0, to.sceneId ? join : 0]);
     }
   });

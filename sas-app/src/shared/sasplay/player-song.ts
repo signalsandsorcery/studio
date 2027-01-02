@@ -221,7 +221,8 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   if (!Number.isInteger(stayPasses) || stayPasses < 1) {
     throw Error('stayPasses must be a positive integer.');
   }
-  const pieces = fitPieces(song.pieces, bridges);
+  // The last scene ends with its bars, like the others: a listener who goes on from there to another does not wait for the end to ring out.
+  const pieces = fitPieces(song.pieces.map((piece) => ({ ...piece, end: Math.min(piece.end, song.frames) })), bridges);
   const scenes = pieces.map((piece, index) => makeScene(song, piece, index, tempo));
 
   /** From any scene to any other, or from and to silence. */
@@ -230,6 +231,8 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
 
   /** A join is as long as what the scene before it has over; the way in from silence is the shortest. */
   const joinFrames = (from: number): number => (from < 0 ? JOIN : scenes[from].over);
+  /** What rings on after the song is heard where it ends, on the way from the last scene to silence. */
+  const ending = Math.max(joinFrames(scenes.length - 1), song.channels[0].length - pieces[pieces.length - 1].end);
   const stay = findStay(scenes, (60 * RATE) / song.bpm, (index) => joinFrames(index - 1), (index) => Math.min(song.frames, pieces[index].end) - pieces[index].start);
 
   // Two ways with the same transition into the same music are one sound: a scene that comes again does not make the song larger.
@@ -244,7 +247,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       const name = `${scenes[from]?.id ?? 'silence'}-to-${scenes[to]?.id ?? 'silence'}`;
       const chosen = between(bridges, from < 0 ? SILENCE : pieces[from], to < 0 ? SILENCE : pieces[to]);
       if (!chosen.length) {
-        joins.push({ from, to, takes: [{ asset: name, sound: after ? cut(song.channels, at, at + frames) : jump(scenes[from], scenes[to], frames) }] });
+        joins.push({ from, to, takes: [{ asset: name, sound: after ? cut(song.channels, at, at + (to < 0 ? ending : frames)) : jump(scenes[from], scenes[to], frames) }] });
         continue;
       }
       const head = to < 0 ? stereo(0) : scenes[to].sound.map((side) => side.slice(0, frames)) as Stereo;
@@ -266,12 +269,13 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
   // Repeated scenes deduplicate identical bridges, reducing sounds.size below 15, and a way with several adds to them — mark those large.
   // Both at once can come to 15 again, so a way with several is asked for by itself.
   const expectedPlainSounds = FEWEST_SCENES * (FEWEST_SCENES + 2);
-  const hasGeneratedEnds = joins.some(({ from, to, takes: [{ bridge }] }) => Boolean(bridge && (from < 0 || to < 0)));
+  // An edge to or from silence that is longer than what it takes the place of.
+  const hasLongEnds = joins.some(({ from, to, takes: [{ sound }] }) => (from < 0 || to < 0) && sound[0].length > joinFrames(from));
   const total = joins.reduce((sum, { from, to, takes: [{ bridge }] }) => {
-    if (!bridge) return sum;
+    if (!bridge) return sum + (from === scenes.length - 1 && to < 0 ? ending : 0);
     const inPass1 = (from >= 0 && from + 1 === to) || (from < 0 && to === 0) || (from === scenes.length - 1 && to < 0);
     return sum + (inPass1 ? bridge.channels[0].length : 0);
-  }, 0) + pieces[pieces.length - 1].end + scenes[scenes.length - 1].over + FINAL_SILENCE + stay.end - stay.start;
+  }, 0) + pieces[pieces.length - 1].end + FINAL_SILENCE + stay.end - stay.start;
   const large = scenes.length > FEWEST_SCENES || total > SMALL_ROUTE || scenes.some(({ sound }) => sound[0].length > SMALL_SCENE) || sounds.size !== expectedPlainSounds || joins.some(({ takes }) => takes.length > 1);
   const all = [...sounds.values()].reduce((sum, [left]) => sum + left.length, 0);
   let done = 0;
@@ -303,7 +307,7 @@ export async function writePlayerSong(song: FinishedSong, pace: (share: number) 
       'edited-transitions-v1',
       'one-sided-fades-v1',
       'flac-members-v1',
-      ...(hasGeneratedEnds ? ['generated-entrances-v1'] : []),
+      ...(hasLongEnds ? ['generated-entrances-v1'] : []),
       ...(large ? ['large-archive-v1'] : []),
     ],
     song: {
