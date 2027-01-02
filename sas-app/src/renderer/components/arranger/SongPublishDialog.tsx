@@ -7,7 +7,6 @@ import { X } from 'lucide-react';
 
 import { MOST_SONG_BYTES, MOST_SONG_SECONDS, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
 import { plainError } from '../../../shared/plain-error';
-import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 
@@ -172,8 +171,6 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const size = seconds === null ? null : sizeWords(seconds);
   const running = phase.kind === 'running';
   useModalEscape(true, onClose, running);
-  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
-  const missingTransitions = isBrowserMode && title !== null && !transitions;
   return (
     <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
       <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
@@ -214,14 +211,9 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-transitions">{transitions ? `${transitions === 1 ? 'One transition goes' : `${transitions} transitions go`} with the song.` : 'Without transitions: the scenes follow each other as arranged.'} You make and choose them in the Transitions tab.</p>
             {size && <p className={`text-[11px] mb-2 ${size.much ? 'text-sas-brass' : 'text-sas-muted'}`} data-testid="publish-size">{size.text}</p>}
             {!signedIn && <p className="text-[11px] text-sas-brass mb-2" data-testid="publish-sign-in">Sign in to publish a song.</p>}
-            {missingTransitions && (
-              <p className="text-[11px] text-sas-brass mb-2" data-testid="publish-needs-transitions">
-                Generate and select at least one transition in Transitions before publishing to Minstrel.
-              </p>
-            )}
             <div className="flex justify-end gap-2">
               <button type="button" className={BUTTON} onClick={onClose}>Close</button>
-              <button type="submit" className={PRIMARY} data-testid="publish-start" disabled={!signedIn || title === null || missingTransitions}>Publish</button>
+              <button type="submit" className={PRIMARY} data-testid="publish-start" disabled={!signedIn || title === null}>Publish</button>
             </div>
           </form>
         )}

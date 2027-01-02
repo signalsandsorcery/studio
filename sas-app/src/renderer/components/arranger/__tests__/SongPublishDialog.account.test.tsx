@@ -39,6 +39,17 @@ it('a site that could not be asked after publishing can be asked again', async (
   await waitFor(() => expect(screen.getByTestId('publish-state').textContent).toBe('It plays now.'));
   expect(screen.queryByTestId('publish-ask-again')).toBeNull();
 });
+it('in Web Lab too, a song without a transition can be published, and the dialog says how it plays', async () => {
+  const before = window.electronAPI;
+  Object.assign(window, { electronAPI: { __isBrowserShim: true } });
+  try {
+    await shown();
+    expect(screen.getByTestId('publish-transitions').textContent).toContain('Without transitions: the scenes follow each other as arranged.');
+    expect(screen.getByTestId<HTMLButtonElement>('publish-start').disabled).toBe(false);
+  } finally {
+    Object.assign(window, { electronAPI: before });
+  }
+});
 it('shows both the 64 MB and 30 minute limits and warns above 30 minutes', async () => {
   const context = async () => ({ ok: true as const, data: { title: 'Long Song', seconds: 1860, transitions: 0, signedIn: true, songs: [] } });
   render(<SongPublishDialog publishing={{ context } as unknown as SongPublishing} arrangementName="Long Song" onClose={jest.fn()} />);

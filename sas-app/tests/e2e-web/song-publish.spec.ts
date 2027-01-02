@@ -1,5 +1,5 @@
 /**
- * Publish to Minstrel on the Web: the scenes play in order without a timeline, a song goes out only with a transition in it,
+ * Publish to Minstrel on the Web: the scenes play in order without a timeline, a song goes out with a transition in it or without,
  * and what is sent is the song and the Glyphs of its scenes. Then the link, the list of songs, and Take down.
  * Both services are this test's own. What differs on Desktop stands in WEB_VS_ELECTRON.md.
  */
@@ -120,7 +120,7 @@ async function expectGlyphs(page: Page, header: string | undefined): Promise<voi
   }
 }
 
-test('song-publish: without a transition there is nothing to publish yet, and the page says why @web', async ({ page, webLabUrl }) => {
+test('song-publish: without a transition a song can be published, and the page says how it plays @web', async ({ page, webLabUrl }) => {
   test.setTimeout(180_000);
   await site(page);
   await transitionService(page);
@@ -131,14 +131,14 @@ test('song-publish: without a transition there is nothing to publish yet, and th
   const usual = (await invoke<Array<{ id: string; isDefault: boolean }>>('getAvailableInstruments', [])).find(({ isDefault }) => isDefault)!.id;
   for (const id of synths) expect(await invoke('getTrackSound', [id])).toMatchObject({ instrumentId: usual });
   await expect(page.getByTestId('transitions-count')).toContainText('2 ways between the scenes, 0 with a transition');
-  await expect(publishButton(page)).toBeDisabled();
-  // A finger cannot hover: on a phone the same is written under the list.
-  if (process.env.ANDROID_SERIAL) await expect(page.getByTestId('transitions-tab')).toContainText('Generate and select at least 1 transition above to enable publishing.');
-  else await expect(publishButton(page)).toHaveAttribute('title', 'Generate and select at least 1 transition to publish to Minstrel');
+  await expect(publishButton(page)).toBeEnabled();
+  // Not while one is being made: it would be missing in the song.
   await wayToDrop(page).getByTestId('transition-make').click();
-  await expect(publishButton(page)).toBeEnabled({ timeout: 60_000 });
+  await expect(page.getByTestId('transition-made')).toHaveCount(1, { timeout: 60_000 });
   await page.getByTestId('transition-none').check();
-  await expect(publishButton(page)).toBeDisabled();
+  await publishButton(page).click();
+  await expect(page.getByTestId('publish-transitions')).toContainText('Without transitions: the scenes follow each other as arranged.');
+  await expect(page.getByTestId('publish-start')).toBeEnabled();
 });
 
 test('song-publish: the song goes to the music site for people with the link, and is taken down again @web', async ({ page, webLabUrl, diagnostics }) => {
@@ -226,7 +226,9 @@ test('song-publish: without an account the page says what to do @web', async ({ 
   await compose(page, webLabUrl, { signedIn: false });
   await expect(page.getByTestId('transitions-sign-in')).toHaveText('Sign in to make transitions.');
   await expect(wayToDrop(page).getByTestId('transition-make')).toBeDisabled();
-  await expect(publishButton(page)).toBeDisabled();
+  await publishButton(page).click();
+  await expect(page.getByTestId('publish-sign-in')).toHaveText('Sign in to publish a song.');
+  await expect(page.getByTestId('publish-start')).toBeDisabled();
 });
 
 test('song-publish: a transition is made from the music on both sides, heard, chosen, and is in the song @web', async ({ page, webLabUrl, diagnostics }) => {

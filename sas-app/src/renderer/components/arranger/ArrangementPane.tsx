@@ -343,7 +343,8 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
 
   if (isBrowserMode) {
     const canOut = Boolean(doc && total > 0);
-    const canPublish = Boolean(canOut && !transitionsSummary.busy && transitionsSummary.pairs > 0 && transitionsSummary.chosen > 0);
+    // As on Desktop: a song without a transition can be published, and the dialog says what its listeners get.
+    const canPublish = canOut && !transitionsSummary.busy;
     return (
       <div
         className="flex flex-col h-full min-h-0 bg-sas-bg border-t border-sas-border outline-none"
@@ -382,11 +383,9 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                 title={
                   !canOut
                     ? 'Create scenes with tracks above first, then publish to Minstrel'
-                    : transitionsSummary.pairs === 0
-                      ? 'Add at least 2 scenes before generating transitions and publishing'
-                      : transitionsSummary.chosen === 0
-                        ? 'Generate and select at least 1 transition to publish to Minstrel'
-                        : 'Publish interactive .sasplay song to Minstrel and get its share link'
+                    : transitionsSummary.busy
+                      ? 'A transition is being made. Publish when it is ready.'
+                      : 'Publish interactive .sasplay song to Minstrel and get its share link'
                 }
                 onClick={(): void => setPublishingSong({ projectId: boundProjectId, name: doc?.name ?? '' })}
               >
@@ -802,7 +801,6 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             onStopScenePlayback={stopEverything}
             onArrangeScenes={arrangeScenes}
             canExport={total > 0}
-            publishWithout
             // On a narrow page they stand below the list, as on Web; on a wide one in the header.
             onExport={narrow ? openExport : undefined}
             onPublish={narrow && songPublishing ? openPublish : undefined}

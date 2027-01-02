@@ -446,8 +446,6 @@ export interface TransitionsTabProps {
   arrangement: unknown;
   /** Nested Minstrel publish & export actions for Mobile Lab (< 640px). */
   canExport?: boolean;
-  /** Desktop: a song may be published without a transition, played as it is arranged. */
-  publishWithout?: boolean;
   onPublish?: () => void;
   onExport?: () => void;
   /** Reports transition readiness to the parent header (used on Desktop Web Lab). */
@@ -465,7 +463,6 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   boundProjectId,
   arrangement,
   canExport = false,
-  publishWithout = false,
   onPublish,
   onExport,
   onSummaryChange,
@@ -1053,11 +1050,9 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <h3 className="text-[11px] font-mono uppercase tracking-wider text-sas-text">Publish to Minstrel</h3>
-              {onPublish && !publishWithout && (list.pairs.length === 0 || chosen === 0) ? (
-                <p className="text-[11px] text-sas-brass mt-0.5" data-testid="publish-blocked-reason">
-                  {list.pairs.length === 0
-                    ? 'Add at least 2 scenes in Compose before generating transitions and publishing.'
-                    : 'Generate and select at least 1 transition above to enable publishing.'}
+              {selected === 0 ? (
+                <p className="text-[11px] text-sas-muted mt-0.5" data-testid="publish-without-transitions">
+                  No transition is selected: the scenes follow each other as arranged.
                 </p>
               ) : (
                 <p className="text-[11px] text-sas-muted mt-0.5">
@@ -1082,7 +1077,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
                   type="button"
                   className="min-h-[36px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded text-[11px] bg-sas-accent text-sas-bg font-medium hover:bg-sas-accent-hover disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
                   data-testid="arrangement-publish"
-                  disabled={!canExport || busy || (!publishWithout && (list.pairs.length === 0 || chosen === 0))}
+                  disabled={!canExport || busy}
                   onClick={onPublish}
                 >
                   Publish to Minstrel…
