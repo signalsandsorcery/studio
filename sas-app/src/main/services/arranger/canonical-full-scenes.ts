@@ -294,7 +294,8 @@ export async function renderCanonicalFullSceneWavs(
     return Math.abs(lvl + sceneGainDbOf(opts.sceneGains?.[p.sceneId])) < 0.05;
   });
   if (allScenesInProject && placements.length >= 2) {
-    let solvedByScene = opts.around ? cachedAutoSolvedGains.get(t.projectId) : undefined;
+    const cacheKey = `${t.projectId}:${(t.doc as { seq?: number }).seq ?? 0}`;
+    let solvedByScene = opts.around ? cachedAutoSolvedGains.get(cacheKey) : undefined;
     if (!solvedByScene && rendered.length >= 2) {
       const profiles: KickProfileScene[] = [];
       const barsMap: Record<string, number> = {};
@@ -324,7 +325,10 @@ export async function renderCanonicalFullSceneWavs(
             }
           }
           solvedByScene = map;
-          if (!opts.around) cachedAutoSolvedGains.set(t.projectId, map);
+          if (!opts.around) {
+            if (cachedAutoSolvedGains.size > 16) cachedAutoSolvedGains.clear();
+            cachedAutoSolvedGains.set(cacheKey, map);
+          }
         }
       }
     }
