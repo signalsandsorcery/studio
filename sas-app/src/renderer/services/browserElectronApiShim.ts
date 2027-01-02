@@ -131,6 +131,9 @@ import { browserBpmLockStatus, refusedTempo } from './browserBpmLock';
 import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import { fnv1aHash } from '../../shared/glyphs/glyph-compiler';
+import { hashString } from '../../shared/transition/crossfade-meta';
 import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type HeldSceneTracks, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
 import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
@@ -334,12 +337,14 @@ const standInKey = (id: string): string => browserStorageKey('sas-browser-stand-
 
 /** Why Save did not reach the account, and what the musician can do. The song is saved in this browser each time. */
 const NOT_IN_ACCOUNT = {
-  newer: 'Your account has a newer version of this song than the one that is open here, so it was not replaced. To keep this one too, use Save As now: when you leave this song and open it again, the version in your account takes its place.',
+  newer: 'Your account has a newer version of this song than the one that is open here, so it was not replaced. To keep both, use Save As.',
   missing: 'The data of this song was missing in this browser, so your account keeps the song as it was. Open it again from the list of songs to get it back.',
   signedOut: 'You are not signed in, so your account keeps the song as it was. Sign in, then save again.',
   unreached: 'Your account could not be reached, so it keeps the song as it was. Check your connection, then save again.',
   emptyCopy: 'The new song is in the list of your account, but its music could not be sent there. Check your connection, then save again.',
 };
+/** For a caller that cannot ask. */
+const UNSAVED_HERE = 'Your account has a newer version of this song, and this browser has changes that were not saved to your account. Open the song from the list of songs to choose one.';
 const whyNotInAccount = (error: unknown): string => (error instanceof StudioApiError && error.status === 409 ? NOT_IN_ACCOUNT.newer : NOT_IN_ACCOUNT.unreached);
 
 /** A song of the account whose own data this browser does not have. Only the account can open it: from here it would be an empty one. */
@@ -359,7 +364,51 @@ function recordRemoteGeneration(id: string, gen: unknown): void {
   }
 }
 
+/** What each song was when it was last the same here and in the account. */
+const PRINTS_KEY = browserStorageKey('sas-account-prints-v1');
+type SongPrint = { music: string; arrangement: string };
+/** The same for the same values, in whatever order an account or a browser keeps them. */
+const printOf = (value: unknown): string => {
+  const text = JSON.stringify(value, (_, one: unknown) => (isRecordObject(one) ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1))) : one)) ?? '';
+  return `${text.length}-${fnv1aHash(text)}-${hashString(text)}`;
+};
+/** What a musician makes in a song, as the account stores it. Not the scene that is open, and not the name, which is stored by itself. */
+function songPrint({ project, scenes, mixer_graph: mixer }: StudioProjectDetail): SongPrint {
+  const { tracks = [], kv = {} } = isRecordObject(mixer?.plugin_snapshot) ? mixer.plugin_snapshot : {};
+  return {
+    music: printOf([project?.bpm ?? null, scenes?.scenes ?? {}, tracks, kv]),
+    arrangement: scenes?.arrangement_edited === true ? printOf(scenes.arrangement) : '',
+  };
+}
+function readSongPrints(): Record<string, SongPrint> {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(PRINTS_KEY) ?? '{}');
+    return isRecordObject(stored) ? stored as Record<string, SongPrint> : {};
+  } catch {
+    return {};
+  }
+}
+function writeSongPrint(id: string, print: SongPrint | null): void {
+  const { [id]: _old, ...others } = readSongPrints();
+  try {
+    localStorage.setItem(PRINTS_KEY, JSON.stringify(print ? { ...others, [id]: print } : others));
+  } catch {
+    // Without it Lab asks once more than it had to.
+  }
+}
+/** Everything of a stored song that the account has too. Null: it cannot be read. */
+function storedSongPrint(id: string): SongPrint | null {
+  try {
+    const { tracks = [], kv = {} } = JSON.parse(localStorage.getItem(pluginSnapshotKey(id)) ?? '{}') as { tracks?: BrowserPluginTrack[]; kv?: Record<string, unknown> };
+    return songPrint(buildRemoteCommitBody(id, 1, '', undefined, { tracks, kv }));
+  } catch {
+    return null;
+  }
+}
+const samePrint = (a: SongPrint | null | undefined, b: SongPrint | null | undefined): boolean => !!a && !!b && a.music === b.music && a.arrangement === b.arrangement;
+
 function forgetRemoteGeneration(id: string): void {
+  writeSongPrint(id, null);
   remoteProjectGenerations.delete(id);
   try {
     const all = readPersistedRemoteGenerations();
@@ -372,8 +421,8 @@ function forgetRemoteGeneration(id: string): void {
   }
 }
 
+/** The list only says which version the account has, not that this browser has it too. */
 function mapRemoteProjectMeta(raw: StudioProjectMeta): BrowserProjectRecord {
-  recordRemoteGeneration(raw.id, raw.current_generation);
   return {
     id: raw.id,
     name: (raw.title ?? raw.name ?? 'Untitled Lab Project').trim() || 'Untitled Lab Project',
@@ -409,7 +458,10 @@ function buildRemoteCommitBody(
       formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
       origin: 'web',
     },
-    scenes: { active_scene_id: snap.activeSceneId ?? null, scenes: snap.scenes ?? {} },
+    scenes: {
+      active_scene_id: snap.activeSceneId ?? null, scenes: snap.scenes ?? {},
+      arrangement: snap.arrangement ?? null, arrangement_edited: snap.arrangementEdited === true,
+    },
     mixer_graph: {
       master: { eq_cutoff_hz: 20000, delay_mix: 0.0, gain: 1.0 },
       tracks: [],
@@ -465,6 +517,12 @@ function extractRemoteHydration(detail: StudioProjectDetail, projectId: string):
           ? rawActiveSceneId
           : Object.keys(rawScenes!)[0] ?? null,
         scenes: rawScenes as ReturnType<typeof loadBrowserProjectState>['scenes'],
+        // A version from before the account had the arrangement says nothing about it: then the one that is here stays.
+        ...(rawScenesBlock && 'arrangement_edited' in rawScenesBlock
+          ? isRecordObject(rawScenesBlock.arrangement) && rawScenesBlock.arrangement.projectId === projectId
+            ? { arrangement: rawScenesBlock.arrangement as unknown as ArrangementDoc, arrangementEdited: rawScenesBlock.arrangement_edited === true }
+            : {}
+          : (({ arrangement, arrangementEdited }) => ({ arrangement, arrangementEdited }))(loadBrowserProjectState(projectId))),
         updatedAt: detail.meta?.updated_at ?? new Date().toISOString(),
       }
     : null;
@@ -2610,6 +2668,7 @@ function createBrowserElectronAPI() {
         method: 'POST', body: JSON.stringify(body),
       });
       recordRemoteGeneration(id, generation);
+      writeSongPrint(id, songPrint(body));
       return generation ?? expected + 1;
     });
     accountTurn = mine.catch(() => undefined);
@@ -2794,16 +2853,13 @@ function createBrowserElectronAPI() {
           tracks: snapForCommit.tracks,
           authHeader,
         });
+        const body = buildRemoteCommitBody(newId, initialGen, 'Adopt project into active account', undefined, snapForCommit, blobSync.uploaded);
         const committed = await studioFetch<{ generation?: number }>(
           `/v1/studio/projects/${encodeURIComponent(newId)}/commit`,
-          {
-            method: 'POST',
-            body: JSON.stringify(
-              buildRemoteCommitBody(newId, initialGen, 'Adopt project into active account', undefined, snapForCommit, blobSync.uploaded),
-            ),
-          },
+          { method: 'POST', body: JSON.stringify(body) },
         );
         recordRemoteGeneration(newId, committed?.generation ?? initialGen + 1);
+        writeSongPrint(newId, songPrint(body));
       } catch (commitErr) {
         console.warn('[studio-shim] rehomed project initial commit failed, keeping new cloud ID', {
           newId,
@@ -3101,7 +3157,9 @@ function createBrowserElectronAPI() {
               formatVersion: STUDIO_PROJECT_FORMAT_VERSION,
               updatedAt: meta?.updated_at ?? new Date().toISOString(),
             };
-            return adopt(rec);
+            const made = await adopt(rec);
+            if (made.success) writeSongPrint(id, songPrint(buildRemoteCommitBody(id, 1, '', undefined, plugins.snapshot()))); // nobody has changed it yet
+            return made;
           } catch (err) {
             console.warn('[studio-shim] newProject failed, using local fallback', {
               error: toErrorMessage(err),
@@ -3117,7 +3175,8 @@ function createBrowserElectronAPI() {
           updatedAt: new Date().toISOString(),
         });
       }),
-      openProject: opensProject(async (id: string) => {
+      // `unsaved`: what to open when the account has a newer version and this browser has changes that it lacks.
+      openProject: opensProject(async (id: string, unsaved?: 'keep' | 'account') => {
         const request = ++bindingRequest;
         const hdr = await getAuthHeader();
         if (request !== bindingRequest) return superseded;
@@ -3134,14 +3193,27 @@ function createBrowserElectronAPI() {
             const remoteGen = detail?.meta?.current_generation;
             const prevSyncedGen = getLastSyncedGeneration(id);
             const hasLocalState = !onlyInAccount(id);
-            const isRemoteNewer =
-              typeof remoteGen === 'number' &&
-              (prevSyncedGen === undefined || remoteGen > prevSyncedGen);
+            const lastSame = readSongPrints()[id];
+            // Without a print it is not certain which version this browser has: the list of songs once noted the account's.
+            const maybeNewer = typeof remoteGen === 'number' && (prevSyncedGen === undefined || remoteGen > prevSyncedGen || !lastSame);
+            const here = hasLocalState && maybeNewer ? storedSongPrint(id) : null;
+            const there = here && detail ? songPrint(detail) : null;
+            // A version that says nothing about the arrangement is the same as any.
+            const saysArrangement = isRecordObject(detail?.scenes) && 'arrangement_edited' in detail.scenes;
+            const same = !!here && !!there && here.music === there.music && (!saysArrangement || here.arrangement === there.arrangement);
+            const isRemoteNewer = maybeNewer && !same;
             const name = detail?.meta?.title ?? detail?.title ?? detail?.name ??
               readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Lab Project';
             const hydration = (!hasLocalState || isRemoteNewer) && detail
               ? extractRemoteHydration(detail, id)
               : null;
+            if (hydration && (hydration.state || hydration.pluginSnapshot) && here && !samePrint(here, lastSame) && unsaved !== 'account') {
+              if (unsaved !== 'keep') return { success: false, cancelled: true, unsavedHere: { name }, error: UNSAVED_HERE };
+              // Save goes on naming an older version than the account's, so it is refused there.
+              if (remoteGen && !(prevSyncedGen !== undefined && prevSyncedGen < remoteGen)) recordRemoteGeneration(id, remoteGen - 1);
+              const mine = readLocalProjects().find((p) => p.id === id);
+              return await commit(() => adoptProject(normalizeProjectRecord(mine ?? { id, name, kind: 'core', updatedAt: new Date().toISOString(), origin: 'cloud' }), request));
+            }
             if (hydration && hydration.audioBlobs.length > 0) {
               await hydrateProjectBlobsFromCloud({
                 projectId: id,
@@ -3179,6 +3251,10 @@ function createBrowserElectronAPI() {
             );
             if (adopted.success) localStorage.removeItem(standInKey(id));
             if (adopted.success && remoteGen) recordRemoteGeneration(id, remoteGen);
+            // An arrangement that the account does not have stays one that is not saved there.
+            if (adopted.success && detail && (hydrateFromRemote || same)) {
+              writeSongPrint(id, { ...songPrint(buildRemoteCommitBody(id, 1, '', undefined, plugins.snapshot())), arrangement: songPrint(detail).arrangement });
+            }
             return adopted;
           } catch (err) {
             if (err instanceof StudioApiError && (err.status === 403 || err.status === 404)) {
@@ -3345,16 +3421,13 @@ function createBrowserElectronAPI() {
                 tracks: snap.tracks,
                 authHeader: hdr,
               });
+              const body = buildRemoteCommitBody(newId, initialGen, 'Save As', undefined, snap, blobSync.uploaded);
               const committed = await studioFetch<{ generation?: number }>(
                 `/v1/studio/projects/${encodeURIComponent(newId)}/commit`,
-                {
-                  method: 'POST',
-                  body: JSON.stringify(
-                    buildRemoteCommitBody(newId, initialGen, 'Save As', undefined, snap, blobSync.uploaded),
-                  ),
-                },
+                { method: 'POST', body: JSON.stringify(body) },
               );
               recordRemoteGeneration(newId, committed?.generation ?? initialGen + 1);
+              writeSongPrint(newId, songPrint(body));
             } catch (err) {
               console.warn('[studio-shim] the copy could not be sent to the account', { newId, error: toErrorMessage(err) });
               return { ...adopted, filePath: 'browser storage', accountWarning: NOT_IN_ACCOUNT.emptyCopy };
@@ -3578,7 +3651,7 @@ function createBrowserElectronAPI() {
         const saved = await saveLocalTempo(pid, bpm, undoStep);
         if (!saved.success) return saved;
         const hdr = await getAuthHeader();
-        const expectedGen = remoteProjectGenerations.get(pid);
+        const expectedGen = getLastSyncedGeneration(pid);
         if (!hdr.Authorization || isLocalOnlyProject(pid) || !expectedGen) {
           return { success: true, localOnly: true, bpm };
         }

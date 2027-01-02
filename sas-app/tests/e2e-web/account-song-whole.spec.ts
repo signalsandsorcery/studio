@@ -111,7 +111,7 @@ test('account: Save over a newer version in the account says on the page that on
   cloud.songs.get(id)!.generation += 1; // saved in another browser
   await page.keyboard.press('ControlOrMeta+s');
   const words = page.getByText(/newer version of this song/);
-  await expect(words).toContainText('use Save As now');
+  await expect(words).toContainText('use Save As');
   await expect(page.getByText('Saved in this browser only')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save As…' })).toBeVisible();
   await expect(page.getByText(/^Saved to /)).toHaveCount(0);
@@ -123,4 +123,29 @@ test('account: Save over a newer version in the account says on the page that on
   await expect.poll(() => [...cloud.songs.values()].map(({ title, generation }) => `${title} ${generation}`)).toEqual(['Twice 2', 'Mine too 2']);
   await expect(page.getByText(/^Saved to Cloud/)).toBeVisible();
   expect(cloud.songs.get(id)!.last, 'still not replaced').toEqual({});
+});
+
+test('account: a newer version there and unsaved changes here are asked about in the list of songs @web', async ({ webContext, webLabUrl }) => {
+  test.setTimeout(90_000);
+  const cloud = account();
+  const page = await signedIn(webContext, webLabUrl, cloud);
+  const id = await page.evaluate(async () => {
+    const { electronAPI: api } = window as unknown as Lab;
+    const made = (await api.binding.newProject({ name: 'Two places' })).projectId!;
+    const add = (name: string): Promise<unknown> => api.pluginHost.invoke('@signalsandsorcery/synth-generator', 'createTrack', [{ name, meta: { presetId: 'bass-funky-pluck' } }]);
+    await add('Low');
+    await api.binding.saveProject();
+    await add('Not saved');
+    await api.binding.newProject({ name: 'Other' });
+    return made;
+  });
+  cloud.songs.get(id)!.generation += 1; // saved in another browser
+  await page.getByTitle('Project options').click();
+  await page.getByTestId('project-menu-open').click();
+  await page.locator('.project-selector-row').filter({ hasText: 'Two places' }).getByText('Two places').click();
+  const question = page.getByRole('dialog', { name: /Two versions of/ });
+  await expect(question).toContainText('changes that were not saved to your account');
+  await question.getByRole('button', { name: 'Open the one from this browser' }).click();
+  await expect(question).toHaveCount(0);
+  await expect.poll(() => tracks(page)).toEqual(['Low', 'Not saved']);
 });

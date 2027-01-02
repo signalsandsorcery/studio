@@ -724,4 +724,30 @@ describe('ProjectSelector', () => {
       expect(onProjectBound).not.toHaveBeenCalled();
     });
   });
+
+  describe('Web: a song with changes here that the account lacks, and a newer version there', () => {
+    const ask = async (): Promise<void> => {
+      mockListProjects.mockResolvedValue({ success: true, projects: mockProjects });
+      mockOpenProject.mockResolvedValueOnce({ success: false, cancelled: true, unsavedHere: { name: 'My Song' } }).mockResolvedValue({ success: true, projectId: 'proj-1' });
+      render(<ProjectSelector />);
+      fireEvent.click(await screen.findByText('My Song'));
+      await screen.findByRole('dialog', { name: 'Two versions of \u201cMy Song\u201d' });
+    };
+
+    it.each([['Open the one from this browser', 'keep'], ['Open the one from my account', 'account']])('%s', async (button, which) => {
+      await ask();
+      expect(mockOpenProject.mock.calls).toEqual([['proj-1']]);
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      await waitFor(() => expect(mockOpenProject.mock.calls).toEqual([['proj-1'], ['proj-1', which]]));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('opens nothing on Escape', async () => {
+      await ask();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(mockOpenProject).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
 });

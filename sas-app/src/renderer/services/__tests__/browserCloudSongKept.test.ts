@@ -11,7 +11,8 @@ interface Answer { success: boolean; projectId?: string; error?: string; localOn
 interface Api {
   binding: {
     newProject: (p: { name: string }) => Promise<Answer>;
-    openProject: (id: string) => Promise<Answer>;
+    listProjects: () => Promise<Answer>;
+    openProject: (id: string, unsaved?: 'keep' | 'account') => Promise<Answer & { unsavedHere?: { name: string } }>;
     saveProject: () => Promise<Answer>;
     saveProjectAs: () => Promise<Answer>;
     renameProject: (id: string, name: string) => Promise<Answer>;
@@ -21,6 +22,10 @@ interface Api {
     saveTempo: (bpm: number) => Promise<Answer>;
     createScene: (name?: string) => Promise<Answer>;
     getCurrentProject: () => Promise<{ project: { id: string; scenes: { name: string }[] } }>;
+  };
+  arrangement: {
+    getView: () => Promise<{ data: { doc: { id: string; instances: Record<string, unknown> } } }>;
+    applyOps: (id: string, ops: unknown[], label: string) => Promise<{ ok: boolean }>;
   };
   pluginHost: { invoke: (pid: string, method: string, args: unknown[]) => Promise<unknown> };
 }
@@ -49,8 +54,9 @@ const gateway = async (input: RequestInfo | URL, init?: RequestInit): Promise<Re
     cloud.set(key, { title: body.title, generation: 1, last: {} });
     return reply(201, detail(key));
   }
-  const song = id ? cloud.get(id) : undefined;
-  if (!id || !song) return reply(404, {});
+  if (!id) return reply(200, { projects: [...cloud.keys()].map((key) => detail(key).meta) });
+  const song = cloud.get(id);
+  if (!song) return reply(404, {});
   if (method === 'DELETE') { cloud.delete(id); return reply(200, { deleted: true }); }
   if (!commit) return reply(200, detail(id));
   if (!sendable) throw new TypeError('Failed to fetch');
@@ -169,7 +175,7 @@ describe('what did not reach the account', () => {
     elsewhere();
     await api.projectBinding.createScene('Mine only');
     const saved = await api.binding.saveProject();
-    expect(saved).toMatchObject({ success: true, filePath: 'browser storage', accountNewer: true, accountWarning: expect.stringMatching(/newer version .* use Save As now/) });
+    expect(saved).toMatchObject({ success: true, filePath: 'browser storage', accountNewer: true, accountWarning: expect.stringMatching(/newer version .* use Save As\./) });
     expect(plainError(saved.accountWarning!)).toBe(saved.accountWarning); // the page shows these very words
     expect(sceneNames(song)).not.toContain('Mine only');
     jest.spyOn(window, 'prompt').mockReturnValue('Mine too');
@@ -218,5 +224,101 @@ describe('what did not reach the account', () => {
     expect(renamed).toMatchObject({ success: false, error: expect.stringMatching(/not in the account that you are signed in with/) });
     expect(cloud.size).toBe(size);
     expect(JSON.parse(localStorage.getItem('sas-browser-projects')!).map(({ id }: { id: string }) => id)).toContain(song);
+  });
+});
+
+describe('the account has a newer version of a song than this browser', () => {
+  const scenesHere = async (): Promise<string[]> => (await api.projectBinding.getCurrentProject()).project.scenes.map(({ name }) => name);
+  /** Another browser saves the song with one more scene. */
+  const elsewhere = (): void => {
+    const there = cloud.get(song)!;
+    const { scenes } = there.last.scenes!;
+    there.generation += 1;
+    there.last = { ...there.last, scenes: { ...there.last.scenes, scenes: { ...scenes, there: Object.assign({}, Object.values(scenes)[0], { id: 'there', name: 'From elsewhere' }) } } };
+  };
+  const leave = async (): Promise<void> => { await api.binding.newProject({ name: 'Other' }); };
+
+  it('opens it at once when nothing here is unsaved, also after the list of songs was shown', async () => {
+    await leave();
+    elsewhere();
+    await api.binding.listProjects();
+    expect(await api.binding.openProject(song)).toMatchObject({ success: true });
+    expect(await scenesHere()).toEqual(['Scene 1', 'Chorus', 'From elsewhere']);
+    expect((await api.binding.saveProject()).filePath).toBe('Cloud');
+    expect(sceneNames(song)).toContain('From elsewhere');
+  });
+
+  it('asks before it replaces what was not saved, and changes nothing until it is told', async () => {
+    await api.projectBinding.createScene('Mine only');
+    await leave();
+    elsewhere();
+    await api.binding.listProjects();
+    const before = JSON.stringify({ ...localStorage });
+    expect(await api.binding.openProject(song)).toMatchObject({ success: false, cancelled: true, unsavedHere: { name: 'Mine' } });
+    expect(JSON.stringify({ ...localStorage })).toBe(before);
+
+    expect(await api.binding.openProject(song, 'keep')).toMatchObject({ success: true });
+    expect(await scenesHere()).toEqual(['Scene 1', 'Chorus', 'Mine only']);
+    expect(await api.binding.saveProject()).toMatchObject({ accountNewer: true }); // and the account keeps its own
+    expect(sceneNames(song)).toContain('From elsewhere');
+
+    await leave();
+    expect(await api.binding.openProject(song)).toMatchObject({ unsavedHere: { name: 'Mine' } });
+    expect(await api.binding.openProject(song, 'account')).toMatchObject({ success: true });
+    expect(await scenesHere()).toEqual(['Scene 1', 'Chorus', 'From elsewhere']);
+    await leave();
+    elsewhere();
+    expect(await api.binding.openProject(song)).toMatchObject({ success: true });
+  });
+
+  it('a browser from before this was kept asks only when the two differ, and a kept one never replaces the account', async () => {
+    await leave();
+    localStorage.removeItem('sas-account-prints-v1');
+    await api.binding.listProjects();
+    expect(await api.binding.openProject(song)).toMatchObject({ success: true });
+    await leave();
+    elsewhere();
+    localStorage.removeItem('sas-account-prints-v1');
+    localStorage.setItem('sas-remote-project-gens-v1', JSON.stringify({ [song]: cloud.get(song)!.generation })); // as the list used to note it
+    reload();
+    expect(await api.binding.openProject(song)).toMatchObject({ unsavedHere: { name: 'Mine' } });
+    expect(await api.binding.openProject(song, 'keep')).toMatchObject({ success: true });
+    expect(await api.binding.saveProject()).toMatchObject({ accountNewer: true });
+    expect(sceneNames(song)).toContain('From elsewhere');
+  });
+});
+
+describe('the arrangement that somebody made', () => {
+  beforeAll(() => { globalThis.structuredClone ??= <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)) as T); });
+  const places = async (): Promise<string[]> => Object.keys((await api.arrangement.getView()).data.doc.instances);
+  /** Takes one of the two sections out of the song. */
+  const edit = async (): Promise<void> => {
+    const { id, instances } = (await api.arrangement.getView()).data.doc;
+    expect(Object.keys(instances)).toHaveLength(2);
+    expect(await api.arrangement.applyOps(id, [{ op: 'delete_instance', instanceId: Object.keys(instances)[0] }], 'Delete')).toMatchObject({ ok: true });
+    expect(await places()).toHaveLength(1);
+  };
+
+  it('is in the account, and another browser opens it', async () => {
+    await edit();
+    const mine = await places();
+    await api.binding.saveProject();
+    await api.binding.newProject({ name: 'Other' });
+    lose(song);
+    expect(await api.binding.openProject(song)).toMatchObject({ success: true });
+    expect(await places()).toEqual(mine);
+  });
+
+  it('stays here when the newer version was saved by a Lab that did not send it', async () => {
+    await edit();
+    const mine = await places();
+    await api.binding.saveProject();
+    await api.binding.newProject({ name: 'Other' });
+    const there = cloud.get(song)!;
+    there.generation += 1;
+    const { active_scene_id: active, scenes } = there.last.scenes as unknown as Record<string, unknown>;
+    there.last = { ...there.last, scenes: { active_scene_id: active, scenes } as never };
+    expect(await api.binding.openProject(song)).toMatchObject({ success: true });
+    expect(await places()).toEqual(mine);
   });
 });

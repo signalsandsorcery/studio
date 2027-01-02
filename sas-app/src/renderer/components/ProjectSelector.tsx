@@ -15,6 +15,7 @@ import { SamplePacksDialog } from './SamplePacksDialog';
 import { ArcaneSpinner } from './ArcaneSpinner';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { OpensWhat } from './OpensWhat';
+import { UnsavedSongDialog } from './UnsavedSongDialog';
 import { plainError } from '../../shared/plain-error';
 
 const isMac = (): boolean => navigator.platform.toUpperCase().includes('MAC');
@@ -194,16 +195,19 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
     }
   };
 
+  /** Web: a song with changes here that are not in the account, which has a newer version. */
+  const [unsavedSong, setUnsavedSong] = useState<{ id: string; name: string } | null>(null);
+
   /**
    * Handle opening a saved project
    */
-  const handleOpenProject = async (projectId: string): Promise<void> => {
+  const handleOpenProject = async (projectId: string, unsaved?: 'keep' | 'account'): Promise<void> => {
     try {
       setOpeningProjectId(projectId);
       setOpenError(null);
       setError(null);
 
-      const result = await window.electronAPI.binding.openProject(projectId);
+      const result = await (unsaved ? window.electronAPI.binding.openProject(projectId, unsaved) : window.electronAPI.binding.openProject(projectId));
 
       if (result.success) {
         // Immediately refresh BindingContext so UI shows correct project name
@@ -215,6 +219,8 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         }
         // Notify parent that project is bound
         onProjectBound?.();
+      } else if (result.unsavedHere) {
+        setUnsavedSong({ id: projectId, name: result.unsavedHere.name });
       } else if (result.cancelled) {
         // User cancelled the unsaved-changes prompt — keep the current project.
       } else {
@@ -407,6 +413,13 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         >
           ✕
         </button>
+      )}
+      {unsavedSong && (
+        <UnsavedSongDialog
+          name={unsavedSong.name}
+          onOpen={(which) => { setUnsavedSong(null); void handleOpenProject(unsavedSong.id, which); }}
+          onClose={() => setUnsavedSong(null)}
+        />
       )}
       <div className="project-selector-header">
         <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-sas-brass mb-1">

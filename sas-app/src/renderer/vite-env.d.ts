@@ -69,6 +69,8 @@ interface OpenProjectResult {
   projectId?: string;
   projectNotFound?: boolean;
   mayWorkLater?: true;
+  /** Web: nothing was opened. Ask which one, then open it with `unsaved`. */
+  unsavedHere?: { name: string };
   switchedTab?: boolean;
 }
 
@@ -82,7 +84,7 @@ interface BindingAPI {
   launchProject: () => Promise<BindingAPIResult>;
   // Project Selector methods
   listProjects: () => Promise<ListProjectsResult>;
-  openProject: (projectId: string) => Promise<OpenProjectResult>;
+  openProject: (projectId: string, unsaved?: 'keep' | 'account') => Promise<OpenProjectResult>;
   removeProject: (projectId: string) => Promise<RemoveProjectResult>;
   newProject: (options?: { name?: string; firstVisit?: true }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
   renameProject?: (projectId: string, newName: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>;

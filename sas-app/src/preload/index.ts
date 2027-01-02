@@ -3167,7 +3167,8 @@ export interface ElectronAPI {
     launchProject: () => Promise<any>;
     listProjects: () => Promise<any>;
     onLibraryChanged?: (callback: () => void) => () => void;
-    openProject: (projectId: string) => Promise<any>;
+    /** `unsaved` is for Web: which one to open when the account has a newer version and this browser has changes that it lacks. */
+    openProject: (projectId: string, unsaved?: 'keep' | 'account') => Promise<any>;
     removeProject: (projectId: string) => Promise<any>;
     renameProject?: (projectId: string, newName: string) => Promise<{ success: boolean; projectId?: string; projectName?: string; error?: string }>;
     exportSasplayFile?: () => Promise<{ success: boolean; filePath?: string; error?: string }>;
