@@ -1,8 +1,9 @@
 /** What Publish makes of the arrangement's sections, and what it says when the music site does not take the song. The way through the page is tests/e2e-web/song-publish.spec.ts. */
 import { webcrypto } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { SongPlan } from '../browserSongMix';
 import { refusalWords } from '../../../shared/sasplay/song-publisher';
+import { getBrowserPluginStateStore } from '../browserPluginState';
 import { BrowserSongPublish, songPieces, transitionSong, type PublishHost } from '../browserSongPublish';
 
 const RATE = 48_000;
@@ -81,6 +82,50 @@ describe('what the musician is told', () => {
     expect(reply).toMatchObject({ ok: false, errorCode: 'TRANSITIONS_REQUIRED' });
     expect(render).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
+  });
+
+  describe('by the site, in the words of Desktop', () => {
+    const scenes = { a: { name: 'Verse' }, b: { name: 'Drop' } };
+    /** Two scenes with one chosen transition, mixed to three bytes. */
+    const ready = (request: PublishHost['request'], planned: () => object = () => ({ ...plan([marker('a', 'Verse 1', 0), marker('b', 'Drop 1', 8)]), layers: [] })) => {
+      const page = new BrowserSongPublish({
+        read: async () => ({ ok: true, data: { project: { projectId: 'p', scenes } as never, catalog: { scenes: [], tracks: [] }, bpm: 120, name: 'Song' } }),
+        signedIn: async () => true, request, origin: () => 'https://songs.test',
+      }, jest.fn() as never, planned as never);
+      jest.spyOn(page.transitions, 'chosen').mockResolvedValue({ count: 1, frames: 0 } as never);
+      jest.spyOn(page as never as { write: () => Promise<object> }, 'write').mockResolvedValue({ bytes: new Uint8Array(3), seconds: 8, changed: false });
+      return page;
+    };
+    const send = (page: BrowserSongPublish) => page.publish({ title: 'x', listed: false }, () => undefined, new AbortController().signal);
+    beforeEach(() => { localStorage.clear(); jest.spyOn(console, 'warn').mockImplementation(() => undefined); });
+    afterEach(() => { jest.restoreAllMocks(); });
+
+    it.each([
+      [422, { error: 'song_refused', code: 'ARCHIVE_MALFORMED', message: 'ARCHIVE_MALFORMED: scene-1-to-scene-2: invalid frame count' }, /transition from scene 1 to scene 2 has a length/],
+      [422, { error: 'song_refused', code: 'UNKNOWN_REQUIRED_FEATURE', message: 'UNKNOWN_REQUIRED_FEATURE: x' }, /Lab is newer than the music site/],
+      [422, { error: 'song_refused', code: 'SONG_VISUAL_INVALID', message: 'SONG_VISUAL_INVALID: stage.inMs must be a whole number' }, /Its reason: “stage\.inMs must be a whole number”/],
+      [409, { error: 'song_limit_reached' }, /Take one down first/],
+    ])('%i %j', async (status, body, words) => {
+      const reply = await send(ready(async () => ({ ok: false, status, headers: new Headers(), json: async () => body }) as Response));
+      expect(reply).toMatchObject({ ok: false, errorCode: body.error, error: expect.stringMatching(words) });
+      const { code, message } = body as { code?: string; message?: string };
+      expect((reply as { error: string }).error).toBe(refusalWords(status, body.error, code, message));
+    });
+
+    it('a song that cannot be planned is told as an answer, and nothing is sent', async () => {
+      const request = jest.fn<PublishHost['request']>();
+      const reply = await send(ready(request, () => { throw Error('The arrangement has no sections.'); }));
+      expect(reply).toMatchObject({ ok: false, error: 'The arrangement has no sections.' });
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('a song whose Glyphs cannot be made is published without them', async () => {
+      const request = jest.fn<PublishHost['request']>().mockResolvedValue({ ok: true, status: 201, headers: new Headers(), json: async () => ({ id: 'abcdefghij012345' }) } as Response);
+      jest.spyOn(getBrowserPluginStateStore(), 'listAllTracks').mockImplementation(() => { throw Error('no Glyph'); });
+      expect(await send(ready(request))).toMatchObject({ ok: true });
+      expect(console.warn).toHaveBeenCalledWith('[publish] the scene Glyphs could not be made', expect.any(Error));
+      expect(request.mock.calls[0][1].headers).not.toHaveProperty('X-Song-Glyphs');
+    });
   });
 
   it('a song the site no longer has leaves the list as one that was taken down does', async () => {

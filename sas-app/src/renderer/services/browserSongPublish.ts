@@ -189,9 +189,16 @@ export class BrowserSongPublish extends SongPublisher {
       if (!(await hostRef.signedIn())) return basePublish(request, progress, signal);
       const read = await hostRef.read();
       if (!read.ok) return read;
-      const song = this.planned(read.data.project, read.data.catalog, read.data.bpm);
-      const { count } = await this.transitions.chosen(transitionSong(song, read.data.catalog));
-      if (song.lowered.markers.length < 2 || count < 1) {
+      let enough: boolean;
+      try {
+        const song = this.planned(read.data.project, read.data.catalog, read.data.bpm);
+        const { count } = await this.transitions.chosen(transitionSong(song, read.data.catalog));
+        enough = song.lowered.markers.length >= 2 && count >= 1;
+      } catch {
+        // What is wrong with the song is told by the publisher, in the words that Desktop has too.
+        return basePublish(request, progress, signal);
+      }
+      if (!enough) {
         return {
           ok: false,
           errorCode: 'TRANSITIONS_REQUIRED',
@@ -249,9 +256,16 @@ export class BrowserSongPublish extends SongPublisher {
     };
   }
 
-  private async make(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; sceneGlyphs: PublishedSceneGlyphRecipe[] }> {
+  private async make(plan: SongPlan, catalog: SceneCatalog, progress: (percent: number, message: string) => void, signal: AbortSignal): Promise<{ bytes: Uint8Array<ArrayBuffer>; seconds: number; changed: boolean; sceneGlyphs?: PublishedSceneGlyphRecipe[] }> {
     const made = await this.write(plan, catalog, progress, signal);
-    return { bytes: made.bytes, changed: made.changed, seconds: made.seconds, sceneGlyphs: buildPublishedSceneGlyphs(plan) };
+    let sceneGlyphs: PublishedSceneGlyphRecipe[] | undefined;
+    try {
+      sceneGlyphs = buildPublishedSceneGlyphs(plan);
+    } catch (error) {
+      // As on Desktop: a song without its Glyphs is still a song.
+      console.warn('[publish] the scene Glyphs could not be made', error);
+    }
+    return { bytes: made.bytes, changed: made.changed, seconds: made.seconds, sceneGlyphs };
   }
 
   /** The same file for Export, which plans the song as it is arranged. */
