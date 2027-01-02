@@ -141,6 +141,23 @@ test('song-publish: without a transition a song can be published, and the page s
   await expect(page.getByTestId('publish-start')).toBeEnabled();
 });
 
+test('song-publish: a track that is muted in Compose is in the song, and the page says so before @web', async ({ page, webLabUrl }) => {
+  test.setTimeout(180_000);
+  await site(page);
+  const { synths } = await compose(page, webLabUrl);
+  const mute = (on: boolean): Promise<unknown> => page.evaluate(([synth, id, on]) =>
+    (window as unknown as Lab).electronAPI.pluginHost.invoke(synth, 'setTrackMute', [id, on]), [SYNTH, synths[0], on] as const);
+  await mute(true);
+  await publishButton(page).click();
+  await expect(page.getByTestId('publish-left-out')).toHaveText('Muted in Compose, but in the song: Low (Scene 1). Mute in Compose is for listening there only.');
+  await expect(page.getByTestId('publish-start')).toBeEnabled();
+  await page.getByRole('button', { name: 'Dismiss publish dialog' }).click();
+  await mute(false);
+  await publishButton(page).click();
+  await expect(page.getByTestId('publish-size')).toBeVisible();
+  await expect(page.getByTestId('publish-left-out')).toHaveCount(0);
+});
+
 test('song-publish: the song goes to the music site for people with the link, and is taken down again @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page);

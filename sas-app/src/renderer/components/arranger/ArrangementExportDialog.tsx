@@ -15,6 +15,8 @@
  * progress is get_job_status, the result wait_for_job.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { LeftOut } from '../../../shared/left-out';
+import { LeftOutNotice } from './LeftOutNotice';
 import { X } from 'lucide-react';
 
 import type { ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
@@ -98,7 +100,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   );
 
   /** S-167: the rows the export leaves out (you don't hear them). */
-  const [silenced, setSilenced] = useState<Array<{ name: string }>>([]);
+  const [left, setLeft] = useState<Partial<LeftOut>>({});
   /** On Web: saved by the browser. */
   const [download, setDownload] = useState(false);
 
@@ -114,7 +116,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
         destination: f.destination || reply.data.defaultFolder,
         name: f.name || reply.data.defaultName || '',
       }));
-      setSilenced(reply.data.silencedRows ?? []);
+      setLeft(reply.data);
       setDownload(reply.data.download === true);
       if (reply.data.runningJobId) setPhase({ kind: 'running', jobId: reply.data.runningJobId, percent: 0, message: 'Exporting…', cancelling: false });
     })();
@@ -377,14 +379,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </label>
             )}
 
-            {silenced.length > 0 && (
-              <p className="text-[11px] text-sas-muted mb-3" data-testid="export-silenced">
-                {/* S-167: an export is what you hear. */}
-                Left out (muted or soloed out here — you don&apos;t hear {silenced.length === 1 ? 'it' : 'them'}):{' '}
-                {silenced.map((r) => r.name).join(', ')}
-                . Not in the Mix, and no stems.
-              </p>
-            )}
+            {/* S-167: an export is what you hear. */}
+            <LeftOutNotice left={left} testId="export-silenced" more=" Not in the Mix, and no stems." />
 
             {problem && <p className="text-[11px] text-sas-danger mb-2" role="alert" data-testid="export-problem">{problem}</p>}
             <div className="flex justify-end gap-2">

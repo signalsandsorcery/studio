@@ -3,6 +3,7 @@
  * link hears it, unless the musician lists it. What was published from a project is kept beside it by the host: the site
  * itself knows all songs of an account.
  */
+import type { LeftOut } from '../left-out';
 import type { ArrangementIpcReply } from '../types/arrangement-editor.types';
 import { MOST_SONG_BYTES, MOST_SONG_SECONDS, type PublishedSong, type PublishedSongState, type SongPublishing, type SongPublishRequest } from '../types/song-publish.types';
 import { toErrorMessage } from '../utils/error-message';
@@ -95,6 +96,8 @@ export interface SongToPublish {
   projectId: string;
   /** The title to begin with. */
   name: string;
+  /** What is not heard in the Arranger, and so not in the song. */
+  leftOut?: LeftOut;
   /** How long it plays with its transitions, and how many ways have one. */
   length(): Promise<{ seconds: number; transitions: number }>;
   /** The player's file. `changed`: the music around a transition is not what it was made from. */
@@ -180,11 +183,11 @@ export class SongPublisher implements SongPublishing {
   context: SongPublishing['context'] = async () => {
     const read = await this.host.song();
     if (!read.ok) return read;
-    const { projectId, name } = read.data;
+    const { projectId, name, leftOut } = read.data;
     try {
       const { seconds, transitions } = await read.data.length();
       const switchedTo = await this.host.switchedTo?.(projectId) ?? null;
-      return { ok: true, data: { title: name, seconds, transitions, signedIn: await this.host.signedIn(), ...(await this.songs(projectId)), ...(switchedTo === null ? {} : { switchedTo }) } };
+      return { ok: true, data: { title: name, seconds, transitions, signedIn: await this.host.signedIn(), ...(await this.songs(projectId)), ...(switchedTo === null ? {} : { switchedTo }), ...(leftOut ? { leftOut } : {}) } };
     } catch (error) {
       return fail(toErrorMessage(error));
     }

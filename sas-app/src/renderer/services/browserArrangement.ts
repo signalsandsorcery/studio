@@ -1,4 +1,5 @@
 /** Web adapter for the local pane's arrangement IPC contract. */
+import { leftOut } from '../../shared/left-out';
 import {
   applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, planGeometry, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
@@ -28,7 +29,7 @@ import type { BrowserProjectSession } from './browserProjectSession';
 import { matchScenes, type SceneLevelWrite } from './browserSceneMatch';
 import { BrowserSongExport, type SongExportAnswer } from './browserSongExport';
 import { fxDelays } from './browserSongMix';
-import { BrowserSongPublish, type PublishHost } from './browserSongPublish';
+import { BrowserSongPublish, mutedInCompose, type PublishHost } from './browserSongPublish';
 
 type Reply<T> = ArrangementIpcReply<T>;
 type Failure = Extract<Reply<never>, { ok: false }>;
@@ -792,10 +793,9 @@ class BrowserArrangement {
     const { arrangement } = read.data;
     if (!arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
     const catalog = catalogOf(read.data);
-    const names = new Map<string, string | null | undefined>(catalog.tracks.map(track => [track.id, track.name]));
     return ok({
       defaultFolder: '', download: true, defaultName: this.bounceName(), runningJobId: this.songExport.runningId(),
-      silencedRows: (lowerLiteral(arrangement, catalog).silentStems ?? []).map(id => ({ name: names.get(id) ?? 'Track' })),
+      ...leftOut(arrangement, catalog, mutedInCompose(read.data)),
     });
   }
 

@@ -168,6 +168,12 @@ export function coreSceneCatalog(p: CoreProjectModel, assets?: CoreAssetKinds): 
   return { scenes, tracks };
 }
 
+/** The tracks that Compose does not play: muted there, by themselves or with their bus. */
+export function mutedInCompose(p: CoreProjectModel): Set<string> {
+  return new Set(coreScenes(p).flatMap(({ scene: { tracks, buses } }) =>
+    tracks.filter(({ muted, busId }) => muted || buses.some((bus) => bus.id === busId && bus.muted)).map(({ id }) => id)));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The read
 // ---------------------------------------------------------------------------------------------------------------

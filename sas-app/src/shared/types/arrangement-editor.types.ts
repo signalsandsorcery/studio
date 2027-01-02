@@ -217,6 +217,11 @@ export interface ArrangementExportContext {
    */
   /** The rows the arranger's own M / S leaves out (S-210: Compose's mute / solo don't apply here). */
   silencedRows?: Array<{ name: string }>;
+  /** The rows whose Solo silences the others, and the scenes of which nothing is heard (shared/left-out.ts). */
+  soloedRows?: Array<{ name: string }>;
+  silentScenes?: Array<{ name: string }>;
+  /** Muted in Compose, and exported all the same. */
+  heardAnyway?: Array<{ name: string }>;
   /** Web: the export goes to the browser's downloads. There is no folder to choose, and there are no editable stems. */
   download?: true;
   /** S-243: the Name field's prefill — this project's last export name, else "<Project> Bounce". */

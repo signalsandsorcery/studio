@@ -6,8 +6,10 @@
  * Arranger itself does not play those. The player has no code for alternatives, so nothing here writes them.
  */
 import { silentTracks, type SceneCatalog } from '@signalsandsorcery/arranger-contract';
+import { leftOut } from '../../shared/left-out';
 import { makeMaster } from '../../shared/audio/master';
 import { fitPieces, pieceName, writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
+import { toPanelBus } from '../../shared/sasplay/panel-bus';
 import { SongPublisher } from '../../shared/sasplay/song-publisher';
 import { hasDrums, isSinging, singingOf, type TransitionScene } from '../../shared/sasplay/scene-pairs';
 import { songCuts, TransitionBook, type TransitionSong, type TransitionStore } from '../../shared/sasplay/transition-book';
@@ -46,6 +48,12 @@ export function songPieces(plan: Pick<SongPlan, 'project' | 'lowered' | 'bpm' | 
 }
 
 const to16Bit = (sound: Float32Array): Int16Array => Int16Array.from(sound, (value) => Math.max(-32768, Math.min(32767, Math.round(value * 32768))));
+
+/** The tracks that Compose does not play: muted there, by themselves or with their panel. */
+export function mutedInCompose({ scenes }: BrowserProjectState): Set<string> {
+  const tracks = getBrowserPluginStateStore().listAllTracks();
+  return new Set(tracks.filter(({ muted, sceneId, pluginId }) => muted || toPanelBus(scenes[sceneId]?.panelBuses?.[pluginId]).muted).map(({ id }) => id));
+}
 
 export interface PublishHost {
   /** The open project's id, its arrangement as it is now, and its name. */
@@ -162,7 +170,7 @@ export class BrowserSongPublish extends SongPublisher {
         const { project, catalog, bpm, name } = read.data;
         const planned = (): SongPlan => this.planned(project, catalog, bpm);
         return { ok: true, data: {
-          projectId: project.projectId, name,
+          projectId: project.projectId, name, ...(project.arrangement ? { leftOut: leftOut(project.arrangement, catalog, mutedInCompose(project), true) } : {}),
           length: async () => {
             const song = planned();
             const { count, frames } = await this.transitions.chosen(transitionSong(song, catalog));

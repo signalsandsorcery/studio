@@ -3,6 +3,7 @@
  * account's service. What was published is listed beside the projects, for each account: it is not in the project's file. The
  * rules are shared with Web (shared/sasplay/song-publisher.ts).
  */
+import { leftOut, leftOutWords } from '../../../shared/left-out';
 import * as fs from 'fs';
 import * as path from 'path';
 import { net } from 'electron';
@@ -82,7 +83,8 @@ export const coreSongPublishHost: SongPublisherHost = {
     const read = await coreMinstrelSongTimeline(t);
     if (!read.ok) return { ok: false, error: read.error };
     const { timeline, fullSceneMode, balanceScenes, sceneGains } = read.data;
-    const arrRead = await (await import('../../services/core-arrangement-doc')).readCoreArrangement();
+    const { mutedInCompose, readCoreArrangement } = await import('../../services/core-arrangement-doc');
+    const arrRead = await readCoreArrangement();
     const silent = new Set<string>(
       arrRead.ok ? (await import('@signalsandsorcery/arranger-contract')).silentTracks(arrRead.data.doc, arrRead.data.catalog) : [],
     );
@@ -92,6 +94,7 @@ export const coreSongPublishHost: SongPublisherHost = {
     return { ok: true, data: {
       // The id in the package: its folder may be moved. Copies outside the app share the list, which harms nobody.
       projectId: t.place?.uuid ?? t.projectId, name: getCurrentCoreProject()?.name ?? 'Song',
+      ...(arrRead.ok ? { leftOut: leftOut(arrRead.data.doc, arrRead.data.catalog, mutedInCompose(t.doc.project), true) } : {}),
       length: async () => {
         const { count, frames } = await coreSongTransitions.chosen(song);
         return { seconds: songSeconds + frames / RATE, transitions: count };
@@ -167,7 +170,7 @@ const publish: Handler = async (params) => {
       const reply = await coreSongPublisher.start({ title, listed }, (percent, message) => report(Math.round(percent), message), generationSignal());
       if (!reply.ok) return { ok: false, error: reply.error };
       const { song, again } = reply.data;
-      return { ok: true, data: { message: [`${again ? 'This song was published before. It keeps its link' : 'Published'}: ${song.link}. ${who(song)}`, ...(reply.userMessage ? [reply.userMessage] : [])].join(' '), changes: { song, again } } };
+      return { ok: true, data: { message: [`${again ? 'This song was published before. It keeps its link' : 'Published'}: ${song.link}. ${who(song)}`, ...(reply.userMessage ? [reply.userMessage] : []), ...Object.values(leftOutWords(context.data.leftOut ?? {})).filter(Boolean)].join(' '), changes: { song, again } } };
     },
   );
 };

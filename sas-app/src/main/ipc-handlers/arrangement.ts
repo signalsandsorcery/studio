@@ -14,6 +14,7 @@
  * (tool-coverage-ledger.ts maps each channel).
  */
 import { ipcMain } from 'electron';
+import type { LeftOut } from '../../shared/left-out';
 import type { Op } from '@signalsandsorcery/arranger-contract';
 
 import type {
@@ -381,9 +382,15 @@ export function registerArrangementHandlers(): void {
   ipcMain.handle('arrangement:exportContext', async (): Promise<ArrangementIpcReply<ArrangementExportContext>> => {
     try {
       const { defaultExportFolder } = await import('../services/arranger/arrangement-export-folder');
-      // S-167: what the export leaves out (the rows you don't hear). S-591C: the legacy runtime that listed them is
-      // gone (it could never be built once the music DB was retired), so nothing is named here.
-      const silencedRows: ArrangementExportContext['silencedRows'] = [];
+      // S-167: what the export leaves out (the rows you don't hear). Not readable just now: the dialog opens without it.
+      let left: LeftOut = { silencedRows: [], soloedRows: [], silentScenes: [], heardAnyway: [] };
+      if (getCurrentCoreProject() !== null) {
+        const { mutedInCompose, readCoreArrangement } = await import('../services/core-arrangement-doc');
+        const { activeCoreDocument } = await import('../services/core-document-runtime');
+        const arrangement = await readCoreArrangement().catch(() => null);
+        const composed = activeCoreDocument();
+        if (arrangement?.ok) left = (await import('../../shared/left-out')).leftOut(arrangement.data.doc, arrangement.data.catalog, composed ? mutedInCompose(composed.doc.project) : new Set());
+      }
       // The Name field's prefill: the project's last export name, else "<Project> Bounce".
       const bound = getCurrentCoreProject();
       const { exportNameFor } = await import('../services/arranger/export-name');
@@ -394,7 +401,7 @@ export function registerArrangementHandlers(): void {
         const { runningCoreExportJobId } = await import('../tools/core/core-transport-handlers');
         runningJobId = runningCoreExportJobId();
       }
-      return { ok: true, data: { defaultFolder: defaultExportFolder(), runningJobId, silencedRows, defaultName } };
+      return { ok: true, data: { defaultFolder: defaultExportFolder(), runningJobId, ...left, defaultName } };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

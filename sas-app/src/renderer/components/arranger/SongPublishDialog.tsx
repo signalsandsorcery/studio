@@ -6,10 +6,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
 import { MOST_SONG_BYTES, MOST_SONG_SECONDS, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
+import type { LeftOut } from '../../../shared/left-out';
 import { plainError } from '../../../shared/plain-error';
 import { useDialogFocus } from '../../hooks/useKeptFocus';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { ArcaneSpinner } from '../ArcaneSpinner';
+import { LeftOutNotice } from './LeftOutNotice';
 
 type Phase =
   | { kind: 'form' }
@@ -67,6 +69,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const [glyphs, setGlyphs] = useState<{ id: string; words?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [transitions, setTransitions] = useState(0);
+  const [left, setLeft] = useState<Partial<LeftOut>>({});
   const stop = useRef<AbortController | null>(null);
   const waits = useRef(new Set<ReturnType<typeof setTimeout>>());
   const mounted = useRef(true);
@@ -91,6 +94,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
     setTitle((now) => now ?? reply.data.title);
     setSeconds(reply.data.seconds);
     setTransitions(reply.data.transitions);
+    setLeft(reply.data.leftOut ?? {});
     setSignedIn(reply.data.signedIn);
     setSongs(reply.data.songs);
     setSongsUnread(reply.data.songsUnread === true);
@@ -216,6 +220,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
             </fieldset>
             <p className="text-[11px] text-sas-muted mb-2" data-testid="publish-transitions">{transitions ? `${transitions === 1 ? 'One transition goes' : `${transitions} transitions go`} with the song.` : 'Without transitions: the scenes follow each other as arranged.'} You make and choose them in the Transitions tab.</p>
             {size && <p className={`text-[11px] mb-2 ${size.much ? 'text-sas-brass' : 'text-sas-muted'}`} data-testid="publish-size">{size.text}</p>}
+            <LeftOutNotice left={left} testId="publish-left-out" />
             {!signedIn && <p className="text-[11px] text-sas-brass mb-2" data-testid="publish-sign-in">Sign in to publish a song.</p>}
             <div className="flex justify-end gap-2">
               <button type="button" className={BUTTON} onClick={onClose}>Close</button>

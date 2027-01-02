@@ -100,3 +100,12 @@ it('updates the Glyphs of one song at a time, and says what became of them', asy
   expect(screen.getByTestId('publish-glyphs-state').textContent).toBe('');
   expect(updateGlyphs.mock.calls).toEqual([[songs[1].id], [songs[0].id]]);
 });
+it('says what the song will not have before it is published: a Solo that was left on, and a scene without any sound', async () => {
+  const leftOut = { soloedRows: [{ name: 'Lead (Verse)' }], silencedRows: [{ name: 'Kick (Drop)' }], silentScenes: [{ name: 'Drop' }] };
+  const context = async () => ({ ok: true as const, data: { title: 'Song', seconds: 60, transitions: 0, signedIn: true, songs: [], leftOut } });
+  render(<SongPublishDialog publishing={{ context } as unknown as SongPublishing} arrangementName="Song" onClose={jest.fn()} />);
+  const told = (await screen.findByTestId('publish-left-out')).textContent;
+  expect(told).toContain('Solo is on in the Arranger for Lead (Verse). Nothing is heard in the scene Drop.');
+  expect(told).toContain('Kick (Drop)');
+  expect((screen.getByTestId('publish-start') as HTMLButtonElement).disabled).toBe(false);
+});
