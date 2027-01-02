@@ -7,6 +7,7 @@ import { X } from 'lucide-react';
 
 import { MOST_SONG_BYTES, MOST_SONG_SECONDS, USUAL_BYTES_PER_SECOND, type PublishedSong, type PublishedSongState, type SongPublishing } from '../../../shared/types/song-publish.types';
 import { plainError } from '../../../shared/plain-error';
+import { useDialogFocus } from '../../hooks/useKeptFocus';
 import { useModalEscape } from '../../hooks/useModalEscape';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 
@@ -171,9 +172,11 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
   const size = seconds === null ? null : sizeWords(seconds);
   const running = phase.kind === 'running';
   useModalEscape(true, onClose, running);
+  const panel = useRef<HTMLDivElement>(null);
+  useDialogFocus(panel, phase.kind);
   return (
     <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="song-publish-overlay" role="dialog" aria-modal="true" aria-label="Publish the arrangement" onClick={running ? undefined : onClose}>
-      <div className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
+      <div ref={panel} tabIndex={-1} className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-5 focus:outline-none" data-testid="song-publish" onClick={(e): void => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 mb-2">
           <div className="min-w-0">
             <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-sas-brass mb-0.5">Minstrel Publishing</p>
@@ -219,8 +222,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
         )}
 
         {phase.kind === 'running' && (
-          <div data-testid="publish-running">
-            <div className="h-2.5 bg-sas-panel-alt border border-sas-border rounded-full mb-2.5 overflow-hidden">
+          <div data-testid="publish-running" data-focus-next tabIndex={-1} role="group" aria-label="The song is being published">
+            <div role="progressbar" aria-label="Publishing the song" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(phase.percent)} aria-valuetext={`${Math.round(phase.percent)}%, ${phase.message}`} className="h-2.5 bg-sas-panel-alt border border-sas-border rounded-full mb-2.5 overflow-hidden">
               <div
                 className="h-full w-full origin-left sorcery-progress-fill transition-transform duration-300 ease-out"
                 style={{ transform: `scaleX(${Math.max(2, Math.min(100, phase.percent)) / 100})` }}
@@ -237,7 +240,7 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
         )}
 
         {phase.kind === 'failed' && (
-          <div data-testid="publish-failed">
+          <div data-testid="publish-failed" data-focus-next tabIndex={-1} role="group" aria-label={phase.cancelled ? 'Cancelled' : 'Not published'}>
             <p className={`text-xs mb-3 break-words ${phase.cancelled ? 'text-sas-muted' : 'text-sas-danger'}`} role="alert">{phase.error}</p>
             <div className="flex justify-end gap-2">
               <button className={BUTTON} onClick={(): void => setPhase({ kind: 'form' })}>Back</button>
@@ -247,8 +250,8 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
         )}
 
         {phase.kind === 'done' && (
-          <div data-testid="publish-done">
-            <p className="text-xs text-sas-accent mb-2">{phase.again ? 'This song was published before. It keeps its link:' : 'Published. This is its link:'}</p>
+          <div data-testid="publish-done" data-focus-next tabIndex={-1} role="group" aria-labelledby="publish-done-words">
+            <p id="publish-done-words" className="text-xs text-sas-accent mb-2">{phase.again ? 'This song was published before. It keeps its link:' : 'Published. This is its link:'}</p>
             <div className="flex flex-wrap gap-2 mb-2">
               <input ref={linkField} className={`${INPUT} basis-full sm:basis-0 flex-1 min-w-0`} data-testid="publish-link" aria-label="Link to the song" readOnly value={phase.song.link} onFocus={(e): void => e.target.select()} />
               <button className={BUTTON} data-testid="publish-copy" onClick={(): void => void copy(phase.song.link)}>{copied ? 'Copied' : 'Copy'}</button>
@@ -280,11 +283,11 @@ export const SongPublishDialog: React.FC<SongPublishDialogProps> = ({ publishing
                   <a className="truncate flex-1 basis-full sm:basis-40 leading-[36px] sm:leading-normal underline" href={song.link} target="_blank" rel="noopener noreferrer" title={song.link}>{song.title}</a>
                   <span className="basis-full sm:basis-auto text-sas-muted">{new Date(song.publishedAt).toLocaleDateString()} · {song.listed === null ? 'see the site' : song.listed ? 'everybody' : 'link only'}</span>
                   {asking === song.id ? (
-                    <>
-                      <span>The link stops working.</span>
+                    <span className="contents" role="group" aria-label={`Take down ${song.title}?`}>
+                      <span data-focus-next tabIndex={-1}>The link stops working.</span>
                       <button className={BUTTON} data-testid="publish-take-down-yes" onClick={(): void => void takeDown(song.id)}>Take it down</button>
                       <button className={BUTTON} onClick={(): void => setAsking(null)}>Keep it</button>
-                    </>
+                    </span>
                   ) : (
                     <>
                       <button className={BUTTON} data-testid="publish-update-glyphs" aria-label={`Update the Glyphs of ${song.title}`} title="Shows the song with the Glyphs that its scenes have now. Nothing is uploaded again." disabled={glyphs !== null && !glyphs.words} onClick={(): void => void updateGlyphs(song)}>{glyphs?.id === song.id && !glyphs.words ? 'Updating…' : 'Update Glyphs'}</button>

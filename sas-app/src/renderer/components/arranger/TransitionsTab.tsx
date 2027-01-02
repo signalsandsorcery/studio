@@ -10,6 +10,7 @@ import { subscribeCoreDocumentReload, windowDomainEvents } from '../../utils/cor
 import type { TransitionType } from '../../../shared/sasplay/song-bridge';
 import type { SceneTransitions, TransitionPair, TransitionPairList, TransitionWish } from '../../../shared/types/song-transitions.types';
 import { plainError } from '../../../shared/plain-error';
+import { useKeptFocus } from '../../hooks/useKeptFocus';
 import { ArcaneSpinner } from '../ArcaneSpinner';
 
 type RowKind = TransitionType | 'fade';
@@ -499,6 +500,15 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
   }, []);
   const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
   const [freshIds, setFreshIds] = useState<ReadonlySet<string>>(() => new Set());
+  const area = useRef<HTMLDivElement>(null);
+  useKeptFocus(area);
+  /** What was made last, for who does not see the list. */
+  const [madeWords, setMadeWords] = useState('');
+  const askedKey = (event: React.KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    setAsking(null);
+  };
   const mounted = useRef(true);
   /** Counts the questions, so that the answer to an older one does not undo a newer one. */
   const asked = useRef(0);
@@ -560,6 +570,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     if (all.length > 1) setBroken(null);
     for (const pair of [null, ...ways]) setProblem(pair, null);
     setAsking(null);
+    setMadeWords('');
     stopScenePlayback();
     setPressed((now) => new Set([...now, ...ways]));
     const reply = await transitions.make(all);
@@ -569,6 +580,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       setProblem(all.length === 1 ? all[0].pair : null, plainError(reply.error, 'The transition could not be made. Try again.'));
       if (all.length > 1) setBroken({ wishes: all, before });
     } else if (reply.data.made.length > 0) {
+      setMadeWords(reply.data.made.length === 1 ? 'One transition was made.' : `${reply.data.made.length} transitions were made.`);
       setFreshIds((prev) => {
         const next = new Set(prev);
         for (const created of reply.data.made) next.add(created.option);
@@ -881,7 +893,8 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
     );
   };
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-8 sm:pb-3" data-testid="transitions-tab">
+    <div ref={area} className="flex-1 min-h-0 overflow-y-auto p-3 pb-8 sm:pb-3 focus:outline-none" data-testid="transitions-tab">
+      <p className="sr-only" role="status" data-testid="transitions-said">{busy ? `Making ${making.size === 1 ? 'one transition' : `${making.size} transitions`}…` : madeWords}</p>
       <p className="text-[11px] text-sas-muted mb-2" data-testid="transitions-cost">
         {isBrowserMode
           ? 'A transition is made from your music and connects two scenes in your Minstrel song (published or exported .sasplay). The end of one scene and the start of the next are sent to make it.'
@@ -892,12 +905,12 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
         <span className="text-[11px] text-sas-text" data-testid="transitions-count">{list.pairs.length} ways between {list.pairs.length === 1 ? 'scenes' : 'the scenes'}, {chosen} with a transition</span>
         {busy && (
           <>
-            <span className="text-[11px] text-sas-muted" role="status" data-testid="transitions-progress">Making {making.size}…</span>
+            <span className="text-[11px] text-sas-muted" data-testid="transitions-progress">Making {making.size}…</span>
             <button type="button" className={BUTTON} data-testid="transition-cancel" onClick={(): void => void transitions.stop()}>{making.size > 1 ? 'Stop all' : 'Stop'}</button>
           </>
         )}
         {isAskingBetween && wanted.length > 0 ? (
-          <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ask">
+          <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ask" data-focus-next tabIndex={-1} role="group" aria-label="Make them?" onKeyDown={askedKey}>
             Make {wanted.length}{short ? ` of the ${wishedFor.length}` : ''}{asking === 'changed' ? ' again' : ''}? {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}
             <button type="button" className={BUTTON} data-testid="transitions-make-yes" onClick={(): void => void make(wanted)}>Make them</button>
             <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
@@ -915,11 +928,11 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
       {unmade.length > 0 && !busy && (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text mb-2" data-testid="transitions-left">
           {asking === 'left' && wanted.length > 0 ? (
-            <>
-              Make {wanted.length}{short ? ` of the ${wishedFor.length}` : ''}? {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}
+            <span className="contents" role="group" aria-label="Make them?" onKeyDown={askedKey}>
+              <span data-focus-next tabIndex={-1}>Make {wanted.length}{short ? ` of the ${wishedFor.length}` : ''}? {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}</span>
               <button type="button" className={BUTTON_ACTIVE} data-testid="transitions-left-yes" onClick={(): void => void make(wanted)}>Make them</button>
               <button type="button" className={BUTTON} onClick={(): void => setAsking(null)}>Not now</button>
-            </>
+            </span>
           ) : (
             <>
               <span>{broken && broken.wishes.length > unmade.length ? 'Those that were made are kept. ' : ''}Not made: {unmade.slice(0, 4).map(({ pair }) => allKnownPairs.find(({ id }) => id === pair)).map((one) => `${one?.from} → ${one?.to}`).join(', ')}{unmade.length > 4 ? ` and ${unmade.length - 4} more` : ''}.</span>
@@ -975,7 +988,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
               aria-expanded={endsOpen || endsHaveProblem}
               onClick={(): void => setEndsOpen((open) => !open)}
             >
-              <span className="font-mono text-sas-accent">{endsOpen || endsHaveProblem ? '▾' : '▸'}</span>
+              <span aria-hidden="true" className="font-mono text-sas-accent">{endsOpen || endsHaveProblem ? '▾' : '▸'}</span>
               <span className="font-medium">Intros &amp; Outros</span>
               <span className="text-sas-muted" data-testid="transitions-ends-count">
                 {endsChosen === 0
@@ -986,7 +999,7 @@ export const TransitionsTab: React.FC<TransitionsTabProps> = ({
             </button>
             <div className="flex flex-wrap items-center gap-2">
               {isAskingEnds && wanted.length > 0 ? (
-                <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ends-ask">
+                <span className="flex flex-wrap items-center gap-2 text-[11px] text-sas-text" data-testid="transitions-ends-ask" data-focus-next tabIndex={-1} role="group" aria-label="Make them?" onKeyDown={askedKey}>
                   {aiSelectedEnds.length === 0 ? `Make ${wanted.length} intros & outros in place of the fades? ` : `Make ${wanted.length}${short ? ` of the ${wishedFor.length}` : ''} intros & outros? `}
                   {wanted.length === 1 ? 'It uses' : 'They use'} {wanted.length} of your account&apos;s transitions for the day{short ? ', and no more are left today' : ''}.{again ? ' The older ones stay in the list.' : ''}
                   <button type="button" className={BUTTON_ACTIVE} data-testid="transitions-ends-make-yes" onClick={(): void => void make(wanted)}>Make them</button>
