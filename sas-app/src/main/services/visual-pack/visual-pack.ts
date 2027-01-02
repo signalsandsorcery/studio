@@ -106,6 +106,9 @@ export async function filmFacts(tools: VisualPackTools, file: string, signal?: A
   return facts;
 }
 
+/** Removes an unfinished file. Windows keeps the file of a stopped process for a moment longer: it is asked again. */
+const discard = (file: string): Promise<void> => fs.promises.rm(file, { force: true, maxRetries: 10, retryDelay: 50 });
+
 async function sha256Of(file: string): Promise<string> {
   const hash = crypto.createHash('sha256');
   for await (const part of fs.createReadStream(file)) hash.update(part as Buffer);
@@ -137,7 +140,7 @@ async function made(
     let said = '';
     let done = false;
     for (const encoder of tools.encoders) {
-      await fs.promises.rm(temp, { force: true });
+      await discard(temp);
       const ran = await run(tools.ffmpeg, args(temp, encoder), timeoutMs, signal);
       done = ran.code === 0 && fs.existsSync(temp) && fs.statSync(temp).size > 0;
       if (done) break;
@@ -150,7 +153,7 @@ async function made(
     await fs.promises.rename(temp, path.join(folder, fileName));
     return { fileName, sha256, bytes: fs.statSync(path.join(folder, fileName)).size };
   } finally {
-    await fs.promises.rm(temp, { force: true });
+    await discard(temp);
   }
 }
 
