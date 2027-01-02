@@ -9,8 +9,9 @@
  * Migration 011: Project Selector feature
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useBinding } from '../contexts/BindingContext';
+import { useKeptFocus } from '../hooks/useKeptFocus';
 import { SamplePacksDialog } from './SamplePacksDialog';
 import { ArcaneSpinner } from './ArcaneSpinner';
 import { isBrowserShimActive } from '../services/browserModeAuth';
@@ -130,6 +131,8 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const [isOpeningFromDisk, setIsOpeningFromDisk] = useState(false);
   const [isPromptingNewName, setIsPromptingNewName] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
+  const area = useRef<HTMLDivElement>(null);
+  useKeptFocus(area);
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
@@ -402,7 +405,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const hasProjects = filteredProjects.length > 0;
 
   return (
-    <div className="project-selector relative" aria-busy={isTransitioning}>
+    <div ref={area} className="project-selector relative focus:outline-none" aria-busy={isTransitioning}>
       {onCancel && (
         <button
           type="button"
@@ -482,6 +485,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
                       autoFocus
+                      data-own-escape
                       maxLength={120}
                       data-testid={`project-selector-rename-input-${project.id}`}
                       className="sas-input flex-1 min-w-0 px-2.5 py-1 text-base sm:text-xs font-mono"
@@ -650,6 +654,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                 onChange={(e) => setNewProjectName(e.target.value)}
                 disabled={isTransitioning}
                 autoFocus
+                data-own-escape
                 maxLength={120}
                 autoComplete="off"
                 placeholder="e.g. Midnight Acid, Velvet Chords…"

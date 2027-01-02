@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArcaneSpinner } from './ArcaneSpinner';
+import { DialogPanel } from './DialogPanel';
 
 export interface ProjectNameModalProps {
   isOpen: boolean;
@@ -85,9 +86,10 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
         }
       }}
     >
+      <DialogPanel className="w-full max-w-md">
       <form
         onSubmit={handleFormSubmit}
-        className="w-full max-w-md rounded-2xl sm:rounded-lg sas-modal-frame p-6 flex flex-col gap-4"
+        className="w-full rounded-2xl sm:rounded-lg sas-modal-frame p-6 flex flex-col gap-4"
       >
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -158,6 +160,7 @@ export const ProjectNameModal: React.FC<ProjectNameModalProps> = ({
           </button>
         </div>
       </form>
+      </DialogPanel>
     </div>
   );
 };

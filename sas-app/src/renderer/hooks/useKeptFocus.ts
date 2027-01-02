@@ -36,13 +36,18 @@ export function useKeptFocus(area: RefObject<HTMLElement | null>, step?: string)
   });
 }
 
+/** The dialogs that are open, the upper one last: only that one keeps Tab. */
+const openPanels: RefObject<HTMLElement | null>[] = [];
+
 /** A dialog takes the keyboard when it opens, keeps Tab inside, and gives it back to what opened it. */
 export function useDialogFocus(panel: RefObject<HTMLElement | null>, step?: string): void {
   useKeptFocus(panel, step);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
+    openPanels.push(panel);
     if (panel.current && !panel.current.contains(opener)) focusOn(panel.current);
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (openPanels[openPanels.length - 1] !== panel) return;
       const [inside, now] = [panel.current, document.activeElement];
       if (event.key !== 'Tab' || !inside || (now !== document.body && !inside.contains(now))) return;
       const controls = [...inside.querySelectorAll<HTMLElement>(CONTROLS)];
@@ -56,6 +61,7 @@ export function useDialogFocus(panel: RefObject<HTMLElement | null>, step?: stri
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
+      openPanels.splice(openPanels.lastIndexOf(panel), 1);
       if (opener?.isConnected && opener !== document.body) opener.focus();
     };
   }, [panel]);

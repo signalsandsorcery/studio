@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { pickEdit, type SetAsideList, type SetAsideSet } from '../../shared/types/set-aside';
+import { useDialogFocus } from '../hooks/useKeptFocus';
 import { useModalEscape } from '../hooks/useModalEscape';
 import { runTool } from '../utils/run-tool';
 import { ArcaneSpinner } from './ArcaneSpinner';
@@ -32,10 +33,10 @@ export function SetAsideModal({ onClose }: { onClose: () => void }): React.React
   }, []);
   useEffect(() => {
     mounted.current = true;
-    box.current?.focus();
     void read();
     return (): void => { mounted.current = false; };
   }, [read]);
+  useDialogFocus(box);
   useModalEscape(true, onClose, busy);
 
   const bringBack = async (set: SetAsideSet): Promise<void> => {

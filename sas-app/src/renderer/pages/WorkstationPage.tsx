@@ -5,6 +5,8 @@ import ConnectionStatus from '../components/ConnectionStatus';
 import KeyboardShortcuts from '../components/KeyboardShortcuts';
 import Settings from '../components/Settings';
 import { ProjectBindingModal } from '../components/ProjectBindingModal';
+import { DialogPanel } from '../components/DialogPanel';
+import { ownsEscape } from '../hooks/useModalEscape';
 import { ProjectSelector } from '../components/ProjectSelector';
 import { SetAsideModal } from '../components/SetAsideModal';
 import { ProjectNameModal } from '../components/ProjectNameModal';
@@ -227,7 +229,7 @@ const WorkstationPage: React.FC = () => {
         event.code === 'Escape' ||
         event.keyCode === 27
       ) {
-        handleCloseModals();
+        if (!ownsEscape(event.target)) handleCloseModals();
       }
     };
     window.addEventListener('openSettings', handleOpenSettings);
@@ -619,7 +621,7 @@ const WorkstationPage: React.FC = () => {
       {/* App-level sample-import wizard — opens on host.openSampleImportWizard(kind) */}
       <UserSampleImportWizard />
       {showProjectSelector && (
-        <div className="binding-modal-overlay">
+        <div className="binding-modal-overlay" role="dialog" aria-modal="true" aria-label="Projects" data-testid="project-list-dialog">
           <div
             className="absolute inset-0 pointer-events-none"
             style={{
@@ -630,14 +632,14 @@ const WorkstationPage: React.FC = () => {
               opacity: 0.12,
             }}
           />
-          <div className="binding-modal sas-modal-frame">
+          <DialogPanel className="binding-modal sas-modal-frame">
             <ProjectSelector
               mode={projectSelectorMode}
               onProjectBound={() => setShowProjectSelector(false)}
               onCancel={() => setShowProjectSelector(false)}
               onProjectSwitched={handleProjectSwitched}
             />
-          </div>
+          </DialogPanel>
         </div>
       )}
       {showSetAside && boundProject?.kind === 'core' && <SetAsideModal key={boundProject.projectId} onClose={closeSetAside} />}

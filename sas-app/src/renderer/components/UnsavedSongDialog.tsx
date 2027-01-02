@@ -9,7 +9,7 @@ export function UnsavedSongDialog({ name, onOpen, onClose }: { name: string; onO
   useDialogFocus(panel);
   useModalEscape(true, onClose);
   return createPortal(
-    <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[70] p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="unsaved-song-title" aria-describedby="unsaved-song-words" data-testid="unsaved-song">
+    <div className="fixed inset-0 bg-sas-bg/70 sas-modal-backdrop flex items-center justify-center z-[70] p-4 overflow-y-auto" role="dialog" data-own-escape aria-modal="true" aria-labelledby="unsaved-song-title" aria-describedby="unsaved-song-words" data-testid="unsaved-song">
       <div ref={panel} tabIndex={-1} className="sas-modal-frame bg-sas-panel border border-sas-border rounded-lg shadow-2xl w-full max-w-md p-5 focus:outline-none">
         <h2 id="unsaved-song-title" className="font-display text-base text-sas-text tracking-wide mb-2 break-words">Two versions of “{name}”</h2>
         <div id="unsaved-song-words" className="text-xs text-sas-text leading-relaxed space-y-2 mb-4">
